@@ -193,21 +193,45 @@ export interface PriceBasisAnchor {
 // (e.g. SNDK 8:1 on 2026-11-20), the two bases differ by the split factor,
 // so comparing fill prices against the series directly is off by that
 // multiple: chart arrows land far off-scale and MFE/MAE explode. Detect the
-// factor from anchor fills vs the closes of their own candles. Returns 1
-// unless the anchors agree on a clearly non-1 ratio — a lone mismatched
-// anchor is treated as data noise, not a basis change, and left untouched.
+// factor from anchor fills vs the closes of their own candles.
+//
+// anchors[0] must be the entry fill: it is the primary anchor, because
+// secondary anchors can be noisy — a weighted-average exit price spanning
+// several days need not match any single day's close, and must not veto an
+// otherwise clear basis change. Returns 1 when the entry fill already
+// shares the series basis, or when another fill sits on the series basis
+// while the entry does not (basis changed mid-trade — no single factor
+// maps every fill, so leave the trade untouched).
 export function detectPriceBasisFactor(anchors: PriceBasisAnchor[]): number {
   const ratios = anchors
     .filter((a) => Number.isFinite(a.price) && Number.isFinite(a.candleClose) && a.price > 0 && a.candleClose > 0)
     .map((a) => a.price / a.candleClose)
-    .sort((x, y) => x - y)
   if (ratios.length === 0) return 1
-  const mid = Math.floor(ratios.length / 2)
-  const median = ratios.length % 2 === 1 ? ratios[mid] : (ratios[mid - 1] + ratios[mid]) / 2
-  if (!Number.isFinite(median) || median <= 0) return 1
-  if (median >= 0.9 && median <= 1.1) return 1
-  const consistent = ratios.every((r) => Math.abs(r / median - 1) <= 0.07)
-  return consistent ? median : 1
+  const primary = ratios[0]
+  if (!Number.isFinite(primary) || primary <= 0) return 1
+  if (primary >= 0.9 && primary <= 1.1) return 1
+  const others = ratios.slice(1)
+  if (others.some((r) => r >= 0.85 && r <= 1.18)) return 1
+  const medianOf = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b)
+    const m = Math.floor(s.length / 2)
+    return s.length % 2 === 1 ? s[m] : (s[m - 1] + s[m]) / 2
+  }
+  const sane = (f: number) => (f >= 0.05 && f <= 20 ? f : 1)
+  // If 2+ secondary anchors agree with each other but not with the entry
+  // anchor (e.g. a bad entry-day candle), trust the agreeing majority.
+  if (others.length >= 2) {
+    const m = medianOf(others)
+    if (others.every((r) => Math.abs(r / m - 1) <= 0.07) && Math.abs(primary / m - 1) > 0.07) {
+      return sane(m)
+    }
+  }
+  // All anchors roughly agree — use their median.
+  const median = medianOf(ratios)
+  if (ratios.every((r) => Math.abs(r / median - 1) <= 0.07)) return sane(median)
+  // Anchors disagree (noisy secondary anchor): fall back to the entry
+  // anchor alone — one real fill against its own candle's close.
+  return sane(primary)
 }
 
 export function synthesizeDailyCandle(candles: Candle[]): Candle | null {
