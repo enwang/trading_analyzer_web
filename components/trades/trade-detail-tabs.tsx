@@ -341,6 +341,7 @@ export function TradeDetailTabs(props: Props) {
       try {
         const effectiveExit = exitTime ?? new Date().toISOString()
         const params = new URLSearchParams({ symbol, entryTime: entryTime!, exitTime: effectiveExit, side: side!, entryPrice: String(entryPrice), shares: String(openingShares) })
+        if (exitPrice != null) params.set('exitPrice', String(exitPrice))
         const res = await fetch(`/api/market/mfe-mae?${params}`)
         if (canceled || !res.ok) return
         const json = await res.json() as { mfe: number; mae: number; mfePct: number; maePct: number; maxHigh: number; minLow: number; interval: string; maxHighTime: string; minLowTime: string }

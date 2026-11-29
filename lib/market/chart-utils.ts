@@ -183,6 +183,33 @@ export function calculateTradeChartLogicalRange(
   return { from, to }
 }
 
+export interface PriceBasisAnchor {
+  price: number        // a recorded fill price (trade-time basis)
+  candleClose: number  // close of the candle that fill belongs to (series basis)
+}
+
+// Market-data series are split-adjusted retroactively, while a trade's
+// recorded fills are the prices actually paid at the time. After a split
+// (e.g. SNDK 8:1 on 2026-11-20), the two bases differ by the split factor,
+// so comparing fill prices against the series directly is off by that
+// multiple: chart arrows land far off-scale and MFE/MAE explode. Detect the
+// factor from anchor fills vs the closes of their own candles. Returns 1
+// unless the anchors agree on a clearly non-1 ratio — a lone mismatched
+// anchor is treated as data noise, not a basis change, and left untouched.
+export function detectPriceBasisFactor(anchors: PriceBasisAnchor[]): number {
+  const ratios = anchors
+    .filter((a) => Number.isFinite(a.price) && Number.isFinite(a.candleClose) && a.price > 0 && a.candleClose > 0)
+    .map((a) => a.price / a.candleClose)
+    .sort((x, y) => x - y)
+  if (ratios.length === 0) return 1
+  const mid = Math.floor(ratios.length / 2)
+  const median = ratios.length % 2 === 1 ? ratios[mid] : (ratios[mid - 1] + ratios[mid]) / 2
+  if (!Number.isFinite(median) || median <= 0) return 1
+  if (median >= 0.9 && median <= 1.1) return 1
+  const consistent = ratios.every((r) => Math.abs(r / median - 1) <= 0.07)
+  return consistent ? median : 1
+}
+
 export function synthesizeDailyCandle(candles: Candle[]): Candle | null {
   if (candles.length === 0) return null
 

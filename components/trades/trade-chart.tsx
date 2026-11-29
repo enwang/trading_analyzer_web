@@ -18,6 +18,7 @@ import { buildSwingDataSnapshot, swingMarketDateKey, tradeSwingAnchorDateKeys } 
 import {
   calculateIntradayRvol,
   calculateTradeChartLogicalRange,
+  detectPriceBasisFactor,
   macdPeriodsForTimeframe,
 } from '@/lib/market/chart-utils'
 
@@ -807,6 +808,21 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
       }
     }
 
+    // Price-basis factor: after a split, the candle series is adjusted
+    // retroactively while the recorded fills stay at trade-time prices, so
+    // raw fill prices can sit a whole split-multiple away from the candles
+    // (SNDK 8:1, 2026-11-20). Detect that multiple from the fills vs their
+    // own candles and position arrows / the stop line on the series basis;
+    // labels keep showing the real fill prices. 1 when bases already match.
+    const candleByTimeForBasis = new Map(candles.map((c) => [c.time, c]))
+    const basisFactor = detectPriceBasisFactor(
+      arrowPoints.flatMap((pt) => {
+        const snapped = nearestCandleTimeSec(candles, pt.timeSec)
+        const candle = snapped != null ? candleByTimeForBasis.get(snapped) : undefined
+        return candle ? [{ price: pt.price, candleClose: candle.close }] : []
+      }),
+    )
+
     main.setMarkers([])
 
     // Initial stop-loss: red segment running past the last bar so it reaches
@@ -845,8 +861,8 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
           autoscaleInfoProvider: () => null,
         })
         stopSeries.setData([
-          { time: startSec as UTCTimestamp, value: initialStopLoss },
-          { time: endSec as UTCTimestamp, value: initialStopLoss },
+          { time: startSec as UTCTimestamp, value: initialStopLoss / basisFactor },
+          { time: endSec as UTCTimestamp, value: initialStopLoss / basisFactor },
         ])
       }
     }
@@ -1009,7 +1025,7 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
 
       for (const pt of arrowPoints) {
         const x = chart.timeScale().timeToCoordinate(ts(pt.timeSec))
-        const y = main.priceToCoordinate(pt.price)
+        const y = main.priceToCoordinate(pt.price / basisFactor)
         if (x == null || y == null || !inPaneX(x) || !inPaneY(y)) continue
 
         const isBuy = pt.action === 'BUY'

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { detectPriceBasisFactor } from '@/lib/market/chart-utils'
 
 interface YahooChartResponse {
   chart?: {
@@ -26,6 +27,9 @@ export async function GET(request: Request) {
   const side       = searchParams.get('side') as 'long' | 'short' | null
   const entryPrice = Number(searchParams.get('entryPrice'))
   const shares     = Number(searchParams.get('shares'))
+  // Optional second basis anchor: the recorded exit fill.
+  const exitPriceRaw = Number(searchParams.get('exitPrice'))
+  const exitPrice = Number.isFinite(exitPriceRaw) && exitPriceRaw > 0 ? exitPriceRaw : null
 
   if (!symbol || !entryTime || !exitTime || !side || !Number.isFinite(entryPrice) || !Number.isFinite(shares)) {
     return NextResponse.json({ error: 'symbol, entryTime, exitTime, side, entryPrice, shares are required' }, { status: 400 })
@@ -91,6 +95,8 @@ export async function GET(request: Request) {
   let maxHighMs  = 0
   let minLowMs   = 0
   let lastClose: number | null = null
+  let entryCandleClose: number | null = null
+  let exitCandleClose: number | null = null
   let hasData    = false
 
   for (let i = 0; i < timestamps.length; i++) {
@@ -104,7 +110,11 @@ export async function GET(request: Request) {
     if (h > maxHigh) { maxHigh = h; maxHighMs = candleMs }
     if (l < minLow)  { minLow  = l; minLowMs  = candleMs }
     const c = closes[i]
-    if (c != null && Number.isFinite(c)) lastClose = c
+    if (c != null && Number.isFinite(c)) {
+      lastClose = c
+      if (entryCandleClose == null) entryCandleClose = c
+      exitCandleClose = c
+    }
     hasData = true
   }
 
@@ -112,17 +122,30 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'No candles found within trade window' }, { status: 404 })
   }
 
+  // Price-basis factor: Yahoo's series is split-adjusted retroactively,
+  // the recorded fills are not. When a split landed after the trade, the
+  // raw extremes sit a split-multiple away from the fills (SNDK 8:1) and
+  // MFE/MAE explode. Detect the multiple from the entry/exit fills vs
+  // their own candles' closes and convert the extremes back to the
+  // trade-time basis before comparing. 1 when bases already match.
+  const basisFactor = detectPriceBasisFactor([
+    ...(entryCandleClose != null ? [{ price: entryPrice, candleClose: entryCandleClose }] : []),
+    ...(exitPrice != null && exitCandleClose != null ? [{ price: exitPrice, candleClose: exitCandleClose }] : []),
+  ])
+  const maxHighAdj = maxHigh * basisFactor
+  const minLowAdj  = minLow  * basisFactor
+
   const absShares = Math.abs(shares)
 
   let mfe: number
   let mae: number
 
   if (side === 'long') {
-    mfe = Math.max(0, maxHigh - entryPrice) * absShares
-    mae = Math.max(0, entryPrice - minLow)  * absShares
+    mfe = Math.max(0, maxHighAdj - entryPrice) * absShares
+    mae = Math.max(0, entryPrice - minLowAdj)  * absShares
   } else {
-    mfe = Math.max(0, entryPrice - minLow)  * absShares
-    mae = Math.max(0, maxHigh - entryPrice) * absShares
+    mfe = Math.max(0, entryPrice - minLowAdj)  * absShares
+    mae = Math.max(0, maxHighAdj - entryPrice) * absShares
   }
 
   const cost = entryPrice * absShares
@@ -133,5 +156,5 @@ export async function GET(request: Request) {
     ? marketPrice
     : lastClose
 
-  return NextResponse.json({ mfe, mae, mfePct, maePct, interval, maxHigh, minLow, maxHighTime: new Date(maxHighMs).toISOString(), minLowTime: new Date(minLowMs).toISOString(), lastPrice })
+  return NextResponse.json({ mfe, mae, mfePct, maePct, interval, maxHigh: maxHighAdj, minLow: minLowAdj, maxHighTime: new Date(maxHighMs).toISOString(), minLowTime: new Date(minLowMs).toISOString(), lastPrice })
 }
