@@ -942,9 +942,11 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
     const renderArrows = () => {
       const overlay = arrowsOverlayRef.current
       if (!overlay) return
-      overlay.innerHTML = ''
-      renderIndicatorAxes()
 
+      // Read everything the render depends on BEFORE wiping the overlay DOM:
+      // reading layout (clientWidth) after innerHTML='' forces a synchronous
+      // reflow on every call, and this runs per animation frame during
+      // pan/zoom gestures.
       // Bounds of the main price pane inside the chart container. Coordinates
       // from timeToCoordinate/priceToCoordinate extrapolate past the visible
       // range, so anything outside these bounds must be skipped — otherwise
@@ -971,6 +973,9 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
           yBottom = main.priceToCoordinate(lo)
         }
       }
+
+      overlay.innerHTML = ''
+      renderIndicatorAxes()
       const inPaneX = (x: number) => x >= 0 && x <= paneWidth
       const inPaneY = (y: number) => yTop == null || yBottom == null || (y >= yTop && y <= yBottom)
 
@@ -1094,6 +1099,25 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
 
     const applyAdaptiveMarkers = renderArrows
 
+    // Signature of everything a re-render depends on: the visible logical
+    // range, the price-scale mapping (probed through one candle's close),
+    // and the container size. Gesture-driven re-render requests whose
+    // signature matches the last completed render are skipped — during
+    // pan/zoom the range subscriptions and the interaction loop can each
+    // ask for several rebuilds of the overlay DOM per frame, and the full
+    // rebuild is the most expensive work the page does during a gesture.
+    let lastRenderSignature = ''
+    const renderSignature = () => {
+      const lr = chart.timeScale().getVisibleLogicalRange()
+      const probe = candles.length
+        ? main.priceToCoordinate(candles[Math.floor(candles.length / 2)].close)
+        : null
+      return [
+        lr?.from ?? 0, lr?.to ?? 0, probe ?? -1,
+        container.clientWidth, container.clientHeight,
+      ].join('|')
+    }
+
     // --- OHLC overlay on crosshair move ---
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const handleCrosshair = (param: any) => {
@@ -1178,45 +1202,56 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
     }
 
     applyAdaptiveMarkers()
+    lastRenderSignature = renderSignature()
 
     // Re-render arrows on every chart range change. We listen to BOTH the
     // logical-range and time-range subscriptions because each fires at slightly
     // different moments during smooth pan/zoom; missing either causes the HTML
-    // arrows to drift relative to the redrawn candles.
+    // arrows to drift relative to the redrawn candles. All requests funnel
+    // through one coalesced scheduler so the overlay is rebuilt at most once
+    // per animation frame, and only when the render signature changed.
     let pendingFrame = 0
     let lastRangeChangeAt = 0
-    const scheduleRerender = () => {
-      lastRangeChangeAt = performance.now()
+    const requestRender = () => {
       if (pendingFrame) return
       pendingFrame = requestAnimationFrame(() => {
         pendingFrame = 0
+        const signature = renderSignature()
+        if (signature === lastRenderSignature) return
+        lastRenderSignature = signature
         renderArrows()
       })
+    }
+    const scheduleRerender = () => {
+      lastRangeChangeAt = performance.now()
+      requestRender()
     }
     chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleRerender)
     chart.timeScale().subscribeVisibleTimeRangeChange(scheduleRerender)
     // While the user manipulates the chart (mouse drag, touch drag, pinch,
-    // wheel), re-render the arrows every animation frame so they track the
-    // candles frame-for-frame. The old version started/stopped this loop on
-    // mousedown/mouseup only, so on touch devices it never ran during a
+    // wheel), request an arrow re-render every animation frame so they track
+    // the candles frame-for-frame. The old version started/stopped this loop
+    // on mousedown/mouseup only, so on touch devices it never ran during a
     // gesture and the arrows froze while the candles moved underneath. The
     // loop now starts on any pointer/touch/wheel interaction and keeps
     // running until the visible range has been stable for 300 ms, which also
     // covers kinetic (momentum) glides that continue after the fingers are
-    // lifted — so no explicit stop handler is needed.
+    // lifted — so no explicit stop handler is needed. Requests go through
+    // the shared scheduler above, so the loop adds no extra rebuilds beyond
+    // one per frame in which the range or price scale actually changed.
     let interactionLoop = 0
     let lastInteractionAt = 0
     const startInteractionLoop = () => {
       lastInteractionAt = performance.now()
       if (interactionLoop) return
       const tick = () => {
-        renderArrows()
+        requestRender()
         const settled =
           performance.now() - lastInteractionAt > 300 &&
           performance.now() - lastRangeChangeAt > 300
         if (settled) {
           interactionLoop = 0
-          renderArrows()
+          requestRender()
           return
         }
         interactionLoop = requestAnimationFrame(tick)

@@ -346,8 +346,23 @@ export async function GET(request: Request) {
     ? null
     : fetchDailyContext(symbol, period1, period2)
 
+  // Daily charts: fetch extra warmup history before period1 so long-period
+  // moving averages (SMA 200) are already defined at the left edge of the
+  // visible window. With only the standard 365-day lookback, the first
+  // SMA 200 value lands ~200 bars into the series — well inside the visible
+  // window — so the line renders conspicuously short. The warmup bars only
+  // feed indicator calculation: period1 itself is unchanged, so interval
+  // picking, age clamping, the visible range, and arrow placement are all
+  // computed exactly as before, and the extra bars sit off-screen to the
+  // left. Explicit period1/period2 (datafeed) requests are excluded — they
+  // must receive exactly the range they asked for.
+  const WARMUP_1D_SEC = 300 * 86400
+  const fetchPeriod1 = interval === '1d' && !(p1Param && p2Param)
+    ? period1 - WARMUP_1D_SEC
+    : period1
+
   if (!candles) {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&period1=${period1}&period2=${period2}&includePrePost=false`
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&period1=${fetchPeriod1}&period2=${period2}&includePrePost=false`
 
     let response: Response
     try {
