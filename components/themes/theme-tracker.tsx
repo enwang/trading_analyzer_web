@@ -230,28 +230,34 @@ export function ThemeTracker() {
                         </div>
                         <ul className="space-y-1">
                           {holdingsState.holdings.map((holding) => (
-                            <li
-                              key={holding.ticker}
-                              className="flex items-baseline gap-2 text-sm"
-                            >
-                              <span className="w-16 shrink-0 font-medium">
-                                {holding.ticker}
-                              </span>
-                              <span className="ml-auto shrink-0 tabular-nums">
-                                {holding.weight.toFixed(2)}%
-                              </span>
-                              <span
-                                className={cn(
-                                  'w-[4.5rem] shrink-0 text-right tabular-nums font-medium',
-                                  holding.today == null
-                                    ? 'text-muted-foreground'
-                                    : holding.today > 0
-                                      ? 'text-blue-500 dark:text-blue-400'
-                                      : 'text-pink-500 dark:text-pink-400'
-                                )}
+                            <li key={holding.ticker}>
+                              <a
+                                href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(
+                                  holding.ticker
+                                )}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="-mx-1 flex items-baseline gap-2 rounded-md px-1 text-sm transition-colors hover:bg-muted"
                               >
-                                {formatPct(holding.today)}
-                              </span>
+                                <span className="w-16 shrink-0 font-medium">
+                                  {holding.ticker}
+                                </span>
+                                <span className="ml-auto shrink-0 tabular-nums">
+                                  {holding.weight.toFixed(2)}%
+                                </span>
+                                <span
+                                  className={cn(
+                                    'w-[4.5rem] shrink-0 text-right tabular-nums font-medium',
+                                    holding.today == null
+                                      ? 'text-muted-foreground'
+                                      : holding.today > 0
+                                        ? 'text-blue-500 dark:text-blue-400'
+                                        : 'text-pink-500 dark:text-pink-400'
+                                  )}
+                                >
+                                  {formatPct(holding.today)}
+                                </span>
+                              </a>
                             </li>
                           ))}
                         </ul>

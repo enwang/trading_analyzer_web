@@ -56,11 +56,34 @@ function isAggregateRow(ticker: string, name: string): boolean {
 }
 
 /**
- * Find the holdings table (the one whose headers mention Symbol, Name and
- * Weight) and return its rows sorted by weight descending. Returns null
- * when the page has no parseable holdings table.
+ * Plain display ticker for a holding: foreign listings arrive with an
+ * exchange prefix ("TSX:HIVE") or a Canadian suffix ("DGX.V", "SHOP.TO");
+ * Wilson wants the plain US-style symbol everywhere (display, links).
  */
-export function parseHoldingsTable(html: string): EtfHolding[] | null {
+function normalizeTicker(raw: string): string {
+  let t = raw.toUpperCase()
+  if (t.includes(':')) t = t.slice(t.indexOf(':') + 1)
+  if (t.endsWith('.V')) t = t.slice(0, -2)
+  else if (t.endsWith('.TO')) t = t.slice(0, -3)
+  return t
+}
+
+interface ParsedHolding {
+  /** Symbol exactly as stockanalysis.com printed it (kept for pricing). */
+  rawTicker: string
+  /** Normalized display ticker (see normalizeTicker). */
+  ticker: string
+  name: string
+  weight: number
+}
+
+/**
+ * Find the holdings table (the one whose headers mention Symbol, Name and
+ * Weight) and return its rows sorted by weight descending, deduped by
+ * normalized ticker. Returns null when the page has no parseable holdings
+ * table.
+ */
+export function parseHoldingsTable(html: string): ParsedHolding[] | null {
   const tables = html.match(/<table[\s\S]*?<\/table>/gi) ?? []
   for (const table of tables) {
     const headers = [...table.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)].map(
@@ -72,21 +95,26 @@ export function parseHoldingsTable(html: string): EtfHolding[] | null {
     if (symbolIdx < 0 || nameIdx < 0 || weightIdx < 0) continue
 
     const lastIdx = Math.max(symbolIdx, nameIdx, weightIdx)
-    const holdings: EtfHolding[] = []
+    const byTicker = new Map<string, ParsedHolding>()
     for (const row of table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
       const cells = [...row[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map(
         (m) => cellText(m[1])
       )
       if (cells.length <= lastIdx) continue
-      const ticker = cells[symbolIdx].toUpperCase()
+      const rawTicker = cells[symbolIdx].toUpperCase()
       const name = cells[nameIdx]
       const weight = Number.parseFloat(cells[weightIdx].replace('%', ''))
-      if (!ticker || !name || !Number.isFinite(weight)) continue
-      if (isAggregateRow(ticker, name)) continue
-      holdings.push({ ticker, name, weight, today: null })
+      if (!rawTicker || !name || !Number.isFinite(weight)) continue
+      if (isAggregateRow(rawTicker, name)) continue
+      const ticker = normalizeTicker(rawTicker)
+      if (!ticker) continue
+      const existing = byTicker.get(ticker)
+      if (!existing || weight > existing.weight) {
+        byTicker.set(ticker, { rawTicker, ticker, name, weight })
+      }
     }
-    if (holdings.length > 0) {
-      return holdings
+    if (byTicker.size > 0) {
+      return [...byTicker.values()]
         .sort((a, b) => b.weight - a.weight)
         .slice(0, MAX_HOLDINGS)
     }
@@ -149,86 +177,145 @@ const UTC_DATE = new Intl.DateTimeFormat('en-CA', {
 })
 
 /**
- * Candidate Yahoo symbols for a holding ticker, best first. IBIT's holding
- * is listed as BTC; Yahoo prices it as BTC-USD. Foreign listings come from
- * stockanalysis.com with an exchange prefix (TSX:HIVE) — the bare symbol
- * usually resolves. Class shares use dashes on Yahoo (BRK.B -> BRK-B),
- * while a ".V" suffix (TSX Venture) is already Yahoo's format.
+ * Candidate Yahoo symbols for pricing a holding, best first.
+ * - IBIT's holding is listed as BTC; Yahoo prices it as BTC-USD.
+ * - An exchange-prefixed listing (TSX:HIVE) names the same company by its
+ *   plain symbol — price that (HIVE), with the post-colon form as backup.
+ * - A Canadian-suffixed listing (DGX.V, SHOP.TO) is priced ONLY under its
+ *   Yahoo foreign form. The stripped symbol is often a different US
+ *   company (DGX.V stripped is DGX = Quest Diagnostics, not Digi Power X),
+ *   so falling back to it would silently show the wrong stock's move.
+ * - Class shares use dashes on Yahoo (BRK.B -> BRK-B).
  */
-function yahooCandidates(ticker: string): string[] {
-  if (ticker === 'BTC') return ['BTC-USD']
-  const bare = ticker.includes(':')
-    ? ticker.slice(ticker.indexOf(':') + 1)
-    : ticker
-  const candidates = [bare]
-  if (bare.includes('.') && !bare.endsWith('.V')) {
-    candidates.push(bare.replace(/\./g, '-'))
+function pricingCandidates(rawTicker: string): string[] {
+  if (rawTicker === 'BTC') return ['BTC-USD']
+  const candidates: string[] = []
+  const push = (s: string) => {
+    if (s && !candidates.includes(s)) candidates.push(s)
   }
-  if (bare !== ticker) candidates.push(ticker)
+  if (rawTicker.includes(':')) {
+    push(normalizeTicker(rawTicker))
+    push(rawTicker.slice(rawTicker.indexOf(':') + 1))
+  } else if (rawTicker.endsWith('.V') || rawTicker.endsWith('.TO')) {
+    push(rawTicker)
+  } else {
+    push(rawTicker)
+    if (rawTicker.includes('.')) push(rawTicker.replace(/\./g, '-'))
+  }
   return candidates
+}
+
+interface QuoteOutcome {
+  pct: number | null
+  /** True when Yahoo says the symbol does not exist (404 / error payload). */
+  notFound: boolean
 }
 
 async function fetchTodayPctForSymbol(
   symbol: string,
   crypto: boolean
-): Promise<number | null> {
+): Promise<QuoteOutcome> {
+  let response: Response
   try {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
       symbol
     )}?range=1mo&interval=1d`
     // No custom User-Agent: Yahoo's chart API accepts the default fetch
     // client, while a browser UA from datacenter IPs gets rejected.
-    const response = await fetch(url, {
+    response = await fetch(url, {
       cache: 'no-store',
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     })
-    if (!response.ok) return null
-
-    const payload = (await response.json()) as YahooChartResponse
-    const result = payload.chart?.result?.[0]
-    const price = result?.meta?.regularMarketPrice
-    if (typeof price !== 'number' || !Number.isFinite(price)) return null
-
-    const timestamps = result?.timestamp ?? []
-    const closes = result?.indicators?.quote?.[0]?.close ?? []
-    // Equity bars are timestamped in New York time; crypto bars are
-    // UTC-midnight stamped, so bucket those by UTC date instead.
-    const fmt = crypto ? UTC_DATE : NY_DATE
-    const today = fmt.format(new Date())
-
-    let lastClose: number | null = null
-    for (let i = 0; i < timestamps.length; i++) {
-      const close = closes[i]
-      if (close == null || !Number.isFinite(close)) continue
-      if (fmt.format(new Date(timestamps[i] * 1000)) < today) {
-        lastClose = close
-      }
-    }
-    if (lastClose == null || lastClose === 0) return null
-    return Math.round((price / lastClose - 1) * 10000) / 100
   } catch {
-    return null
+    return { pct: null, notFound: false }
+  }
+  if (response.status === 404) return { pct: null, notFound: true }
+  if (!response.ok) return { pct: null, notFound: false }
+
+  let payload: YahooChartResponse
+  try {
+    payload = (await response.json()) as YahooChartResponse
+  } catch {
+    return { pct: null, notFound: false }
+  }
+  const result = payload.chart?.result?.[0]
+  if (!result) return { pct: null, notFound: true }
+  const price = result.meta?.regularMarketPrice
+  if (typeof price !== 'number' || !Number.isFinite(price)) {
+    return { pct: null, notFound: false }
+  }
+
+  const timestamps = result.timestamp ?? []
+  const closes = result.indicators?.quote?.[0]?.close ?? []
+  // Equity bars are timestamped in New York time; crypto bars are
+  // UTC-midnight stamped, so bucket those by UTC date instead.
+  const fmt = crypto ? UTC_DATE : NY_DATE
+  const today = fmt.format(new Date())
+
+  let lastClose: number | null = null
+  for (let i = 0; i < timestamps.length; i++) {
+    const close = closes[i]
+    if (close == null || !Number.isFinite(close)) continue
+    if (fmt.format(new Date(timestamps[i] * 1000)) < today) {
+      lastClose = close
+    }
+  }
+  // The symbol exists (it has a live price) but has no completed prior
+  // close yet — keep the row and let the UI show a dash for today.
+  if (lastClose == null || lastClose === 0) {
+    return { pct: null, notFound: false }
+  }
+  return {
+    pct: Math.round((price / lastClose - 1) * 10000) / 100,
+    notFound: false,
   }
 }
 
-async function fetchTodayPct(ticker: string): Promise<number | null> {
-  for (const symbol of yahooCandidates(ticker)) {
-    const pct = await fetchTodayPctForSymbol(symbol, symbol === 'BTC-USD')
-    if (pct != null) return pct
-  }
-  return null
+interface TodayResult {
+  pct: number | null
+  /** True when every candidate symbol was a Yahoo 404 — no such listing. */
+  missing: boolean
 }
 
-async function enrichWithToday(holdings: EtfHolding[]): Promise<EtfHolding[]> {
+async function fetchTodayPct(rawTicker: string): Promise<TodayResult> {
+  let sawCandidate = false
+  let allNotFound = true
+  for (const symbol of pricingCandidates(rawTicker)) {
+    sawCandidate = true
+    const outcome = await fetchTodayPctForSymbol(
+      symbol,
+      symbol === 'BTC-USD'
+    )
+    if (outcome.pct != null) return { pct: outcome.pct, missing: false }
+    if (!outcome.notFound) allNotFound = false
+  }
+  return { pct: null, missing: sawCandidate && allNotFound }
+}
+
+async function enrichWithToday(
+  parsed: ParsedHolding[]
+): Promise<EtfHolding[]> {
   // Batched like fetchThemeQuotes: dozens of simultaneous chart requests
   // can trip Yahoo's rate limiting from shared datacenter egress IPs.
   const BATCH_SIZE = 6
-  const enriched = [...holdings]
-  for (let i = 0; i < enriched.length; i += BATCH_SIZE) {
-    const batch = enriched.slice(i, i + BATCH_SIZE)
-    const pcts = await Promise.all(batch.map((h) => fetchTodayPct(h.ticker)))
+  const enriched: EtfHolding[] = []
+  for (let i = 0; i < parsed.length; i += BATCH_SIZE) {
+    const batch = parsed.slice(i, i + BATCH_SIZE)
+    const results = await Promise.all(
+      batch.map((h) => fetchTodayPct(h.rawTicker))
+    )
     batch.forEach((h, j) => {
-      h.today = pcts[j]
+      // A holding Yahoo cannot price under any candidate (e.g. WGMI's
+      // DGX.V, a TSX Venture listing with no Yahoo quote) is omitted
+      // entirely rather than shown as a permanent dash row. Transient
+      // failures keep the row with today = null.
+      if (results[j].missing) return
+      enriched.push({
+        ticker: h.ticker,
+        name: h.name,
+        weight: h.weight,
+        today: results[j].pct,
+      })
     })
   }
   return enriched
