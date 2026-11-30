@@ -221,6 +221,13 @@ export function ThemeTracker() {
                         <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                           Top holdings · {theme.ticker}
                         </p>
+                        <div className="flex items-baseline gap-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+                          <span className="w-16 shrink-0">Symbol</span>
+                          <span className="ml-auto shrink-0">Weight</span>
+                          <span className="w-[4.5rem] shrink-0 text-right">
+                            Today
+                          </span>
+                        </div>
                         <ul className="space-y-1">
                           {holdingsState.holdings.map((holding) => (
                             <li
@@ -230,11 +237,20 @@ export function ThemeTracker() {
                               <span className="w-16 shrink-0 font-medium">
                                 {holding.ticker}
                               </span>
-                              <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                                {holding.name}
-                              </span>
-                              <span className="shrink-0 tabular-nums">
+                              <span className="ml-auto shrink-0 tabular-nums">
                                 {holding.weight.toFixed(2)}%
+                              </span>
+                              <span
+                                className={cn(
+                                  'w-[4.5rem] shrink-0 text-right tabular-nums font-medium',
+                                  holding.today == null
+                                    ? 'text-muted-foreground'
+                                    : holding.today > 0
+                                      ? 'text-blue-500 dark:text-blue-400'
+                                      : 'text-pink-500 dark:text-pink-400'
+                                )}
+                              >
+                                {formatPct(holding.today)}
                               </span>
                             </li>
                           ))}

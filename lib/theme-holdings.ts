@@ -11,6 +11,8 @@ export interface EtfHolding {
   name: string
   /** Weight in percent, e.g. 9.1 means 9.1%. */
   weight: number
+  /** Today's % change vs the prior close, or null when no price was found. */
+  today: number | null
 }
 
 const MAX_HOLDINGS = 25
@@ -36,6 +38,21 @@ function cellText(html: string): string {
   return decodeEntities(html.replace(/<[^>]*>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+/**
+ * Aggregate rows (e.g. "Others", cash lines like "USD CASH") are not real
+ * holdings — drop them so the panel only lists actual positions.
+ */
+function isAggregateRow(ticker: string, name: string): boolean {
+  const t = ticker.toLowerCase()
+  const n = name.toLowerCase()
+  if (t === 'others' || n === 'others') return true
+  // "OTHER ASSETS AND LIABILITIES", "USD CASH" and similar non-positions.
+  if (n.startsWith('other') || n.includes('cash')) return true
+  // No real symbol: blank, a dash, "N/A", or something with a space.
+  if (!t || t === '-' || t === 'n/a' || t.includes(' ')) return true
+  return false
 }
 
 /**
@@ -65,7 +82,8 @@ export function parseHoldingsTable(html: string): EtfHolding[] | null {
       const name = cells[nameIdx]
       const weight = Number.parseFloat(cells[weightIdx].replace('%', ''))
       if (!ticker || !name || !Number.isFinite(weight)) continue
-      holdings.push({ ticker, name, weight })
+      if (isAggregateRow(ticker, name)) continue
+      holdings.push({ ticker, name, weight, today: null })
     }
     if (holdings.length > 0) {
       return holdings
@@ -92,10 +110,126 @@ export async function fetchEtfHoldings(
       })
       if (!response.ok) continue
       const holdings = parseHoldingsTable(await response.text())
-      if (holdings) return holdings
+      if (holdings) return enrichWithToday(holdings)
     } catch {
       // Timed out or network error — try the fallback URL.
     }
   }
   return null
+}
+
+// --- Today's % change per holding, from Yahoo daily bars -----------------
+// Same definition as lib/theme-tracker's "today": the live price vs the
+// last completed daily close (bars dated before today in New York).
+
+interface YahooChartResponse {
+  chart?: {
+    result?: Array<{
+      meta?: { regularMarketPrice?: number | null }
+      timestamp?: number[]
+      indicators?: {
+        quote?: Array<{ close?: Array<number | null> }>
+      }
+    }>
+  }
+}
+
+const NY_DATE = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/New_York',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+const UTC_DATE = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'UTC',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+/**
+ * Candidate Yahoo symbols for a holding ticker, best first. IBIT's holding
+ * is listed as BTC; Yahoo prices it as BTC-USD. Foreign listings come from
+ * stockanalysis.com with an exchange prefix (TSX:HIVE) — the bare symbol
+ * usually resolves. Class shares use dashes on Yahoo (BRK.B -> BRK-B),
+ * while a ".V" suffix (TSX Venture) is already Yahoo's format.
+ */
+function yahooCandidates(ticker: string): string[] {
+  if (ticker === 'BTC') return ['BTC-USD']
+  const bare = ticker.includes(':')
+    ? ticker.slice(ticker.indexOf(':') + 1)
+    : ticker
+  const candidates = [bare]
+  if (bare.includes('.') && !bare.endsWith('.V')) {
+    candidates.push(bare.replace(/\./g, '-'))
+  }
+  if (bare !== ticker) candidates.push(ticker)
+  return candidates
+}
+
+async function fetchTodayPctForSymbol(
+  symbol: string,
+  crypto: boolean
+): Promise<number | null> {
+  try {
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+      symbol
+    )}?range=1mo&interval=1d`
+    // No custom User-Agent: Yahoo's chart API accepts the default fetch
+    // client, while a browser UA from datacenter IPs gets rejected.
+    const response = await fetch(url, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    })
+    if (!response.ok) return null
+
+    const payload = (await response.json()) as YahooChartResponse
+    const result = payload.chart?.result?.[0]
+    const price = result?.meta?.regularMarketPrice
+    if (typeof price !== 'number' || !Number.isFinite(price)) return null
+
+    const timestamps = result?.timestamp ?? []
+    const closes = result?.indicators?.quote?.[0]?.close ?? []
+    // Equity bars are timestamped in New York time; crypto bars are
+    // UTC-midnight stamped, so bucket those by UTC date instead.
+    const fmt = crypto ? UTC_DATE : NY_DATE
+    const today = fmt.format(new Date())
+
+    let lastClose: number | null = null
+    for (let i = 0; i < timestamps.length; i++) {
+      const close = closes[i]
+      if (close == null || !Number.isFinite(close)) continue
+      if (fmt.format(new Date(timestamps[i] * 1000)) < today) {
+        lastClose = close
+      }
+    }
+    if (lastClose == null || lastClose === 0) return null
+    return Math.round((price / lastClose - 1) * 10000) / 100
+  } catch {
+    return null
+  }
+}
+
+async function fetchTodayPct(ticker: string): Promise<number | null> {
+  for (const symbol of yahooCandidates(ticker)) {
+    const pct = await fetchTodayPctForSymbol(symbol, symbol === 'BTC-USD')
+    if (pct != null) return pct
+  }
+  return null
+}
+
+async function enrichWithToday(holdings: EtfHolding[]): Promise<EtfHolding[]> {
+  // Batched like fetchThemeQuotes: dozens of simultaneous chart requests
+  // can trip Yahoo's rate limiting from shared datacenter egress IPs.
+  const BATCH_SIZE = 6
+  const enriched = [...holdings]
+  for (let i = 0; i < enriched.length; i += BATCH_SIZE) {
+    const batch = enriched.slice(i, i + BATCH_SIZE)
+    const pcts = await Promise.all(batch.map((h) => fetchTodayPct(h.ticker)))
+    batch.forEach((h, j) => {
+      h.today = pcts[j]
+    })
+  }
+  return enriched
 }
