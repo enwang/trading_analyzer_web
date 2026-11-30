@@ -180,10 +180,8 @@ export default async function TradeDetailsPage({
   const passedR = rParam != null ? Number(rParam) : null
   const initialRMultiple = (passedR != null && Number.isFinite(passedR)) ? passedR : trade.rMultiple
   // IBKR class shares use a space ("BRK B"); TradingView uses a dot ("BRK.B").
-  // Route through Wilson's saved layout (W0zQq4f4), same as the Theme Tracker
-  // holding links, so the chart opens with his indicators/layout applied.
   const tvSymbol = trade.symbol.trim().replace(/\s+/g, '.')
-  const tradingViewUrl = `https://www.tradingview.com/chart/W0zQq4f4/?symbol=${encodeURIComponent(tvSymbol)}`
+  const tradingViewUrl = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSymbol)}`
 
   return (
     <div className="space-y-4">
@@ -196,7 +194,7 @@ export default async function TradeDetailsPage({
         </div>
         <div className="flex items-center gap-2">
           <Button asChild variant="outline" size="sm">
-            <a href={tradingViewUrl} target="_blank" rel="noopener noreferrer">
+            <a href={tradingViewUrl} target="_blank" rel="noreferrer">
               <ExternalLink className="size-4" />
               Open in TradingView
             </a>
