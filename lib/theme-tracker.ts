@@ -77,13 +77,10 @@ async function fetchThemeQuote({ name, ticker }: ThemeDefinition): Promise<Theme
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
       ticker
     )}?range=1mo&interval=1d`
-    const response = await fetch(url, {
-      cache: 'no-store',
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-      },
-    })
+    // No custom User-Agent: Yahoo's chart API accepts the default fetch
+    // client (same pattern as /api/market/quotes), while a browser UA from
+    // datacenter IPs gets rejected.
+    const response = await fetch(url, { cache: 'no-store' })
     if (!response.ok) return empty
 
     const payload = (await response.json()) as YahooChartResponse
@@ -122,5 +119,13 @@ async function fetchThemeQuote({ name, ticker }: ThemeDefinition): Promise<Theme
 }
 
 export async function fetchThemeQuotes(): Promise<ThemeQuote[]> {
-  return Promise.all(THEMES.map(fetchThemeQuote))
+  // Fetch in small batches: 25 simultaneous chart requests can trip
+  // Yahoo's rate limiting from shared datacenter egress IPs.
+  const BATCH_SIZE = 6
+  const results: ThemeQuote[] = []
+  for (let i = 0; i < THEMES.length; i += BATCH_SIZE) {
+    const batch = await Promise.all(THEMES.slice(i, i + BATCH_SIZE).map(fetchThemeQuote))
+    results.push(...batch)
+  }
+  return results
 }

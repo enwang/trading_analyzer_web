@@ -15,7 +15,11 @@ async function getThemes(): Promise<ThemeQuote[]> {
   if (!inflight) {
     inflight = fetchThemeQuotes()
       .then((themes) => {
-        cache = { at: Date.now(), themes }
+        // Only cache a usable result; an all-null response (e.g. Yahoo
+        // throttling) should heal on the next poll, not stick for the TTL.
+        if (themes.some((t) => t.today != null)) {
+          cache = { at: Date.now(), themes }
+        }
         return themes
       })
       .finally(() => {
