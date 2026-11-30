@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { LineChart, Menu } from 'lucide-react'
 import { Sidebar } from '@/components/layout/sidebar'
 import { PageTransition } from '@/components/layout/page-transition'
+import { ThemeTrackerWarmer } from '@/components/layout/theme-tracker-warmer'
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -17,6 +18,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex h-screen overflow-hidden">
+      <ThemeTrackerWarmer />
       {mobileOpen && (
         <div
           className="fixed inset-0 z-30 bg-black/50 md:hidden"

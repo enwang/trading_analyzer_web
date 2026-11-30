@@ -1,6 +1,8 @@
 // Theme Tracker data: for each theme, a representative ETF is tracked via
 // Yahoo Finance daily bars. "Today" is the live price vs the last completed
-// daily close; "1W" is the live price vs the close 5 completed bars back.
+// daily close; "1W" is the live price vs the close 5 trading days back;
+// "1M" is the live price vs the close 21 trading days back (null when fewer
+// than 22 closes are available).
 
 export interface ThemeDefinition {
   name: string
@@ -13,6 +15,7 @@ export interface ThemeQuote {
   price: number | null
   today: number | null
   w1: number | null
+  m1: number | null
 }
 
 export const THEMES: ThemeDefinition[] = [
@@ -78,11 +81,13 @@ function pctChange(price: number, base: number): number {
 }
 
 async function fetchThemeQuote({ name, ticker }: ThemeDefinition): Promise<ThemeQuote> {
-  const empty: ThemeQuote = { name, ticker, price: null, today: null, w1: null }
+  const empty: ThemeQuote = { name, ticker, price: null, today: null, w1: null, m1: null }
   try {
+    // 3mo of daily bars guarantees enough completed closes for the 21-day
+    // 1M base even around holidays.
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
       ticker
-    )}?range=1mo&interval=1d`
+    )}?range=3mo&interval=1d`
     // No custom User-Agent: Yahoo's chart API accepts the default fetch
     // client (same pattern as /api/market/quotes), while a browser UA from
     // datacenter IPs gets rejected.
@@ -111,6 +116,11 @@ async function fetchThemeQuote({ name, ticker }: ThemeDefinition): Promise<Theme
     const lastClose = completed[completed.length - 1]
     const weekBase =
       completed.length >= 5 ? completed[completed.length - 5] : completed[0]
+    // 1M base: the completed close 21 trading days before the live price,
+    // i.e. 21 entries back from the end of the completed list counting the
+    // live price as the 22nd close. Fewer closes than that → null.
+    const monthBase =
+      completed.length >= 21 ? completed[completed.length - 21] : null
 
     return {
       name,
@@ -118,6 +128,7 @@ async function fetchThemeQuote({ name, ticker }: ThemeDefinition): Promise<Theme
       price,
       today: pctChange(price, lastClose),
       w1: pctChange(price, weekBase),
+      m1: monthBase != null ? pctChange(price, monthBase) : null,
     }
   } catch {
     return empty

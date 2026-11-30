@@ -4,9 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ThemeQuote } from '@/lib/theme-tracker'
+import { readThemeCache, writeThemeCache } from '@/lib/theme-cache'
 import type { EtfHolding } from '@/lib/theme-holdings'
 
-type Period = 'today' | 'w1'
+type Period = 'today' | 'w1' | 'm1'
 
 const REFRESH_MS = 60_000
 
@@ -72,6 +73,10 @@ export function ThemeTracker() {
   const [themes, setThemes] = useState<ThemeQuote[] | null>(null)
   const [updatedAt, setUpdatedAt] = useState<string | null>(null)
   const [error, setError] = useState(false)
+  // True once the localStorage cache has been checked on mount. Until then
+  // nothing is rendered below the header, so a warm cache never flashes the
+  // "Loading theme data…" state before the cached list paints.
+  const [cacheChecked, setCacheChecked] = useState(false)
   const [expandedTicker, setExpandedTicker] = useState<string | null>(null)
   const [holdingsByTicker, setHoldingsByTicker] = useState<
     Record<string, HoldingsState>
@@ -95,9 +100,21 @@ export function ThemeTracker() {
       setThemes(data.themes)
       setUpdatedAt(data.updatedAt)
       setError(false)
+      writeThemeCache(data.themes, data.updatedAt)
     } catch {
       setError(true)
     }
+  }, [])
+
+  // Hydrate from the localStorage cache first: with a warm cache the list
+  // renders immediately, and load() below refreshes it in the background.
+  useEffect(() => {
+    const cached = readThemeCache()
+    if (cached) {
+      setThemes(cached.themes)
+      setUpdatedAt(cached.updatedAt)
+    }
+    setCacheChecked(true)
   }, [])
 
   useEffect(() => {
@@ -211,6 +228,7 @@ export function ThemeTracker() {
             [
               { key: 'today', label: 'Today' },
               { key: 'w1', label: '1W' },
+              { key: 'm1', label: '1M' },
             ] as const
           ).map(({ key, label }) => (
             <button
@@ -234,7 +252,11 @@ export function ThemeTracker() {
           Couldn&apos;t load theme data. Retrying automatically…
         </p>
       ) : themes == null ? (
-        <p className="text-sm text-muted-foreground">Loading theme data…</p>
+        // Before the cache check completes, render nothing rather than the
+        // loading text: a warm cache fills the list on the next tick.
+        cacheChecked ? (
+          <p className="text-sm text-muted-foreground">Loading theme data…</p>
+        ) : null
       ) : (
         <div className="grid grid-cols-2 gap-2">
           {sorted.map((theme) => {
