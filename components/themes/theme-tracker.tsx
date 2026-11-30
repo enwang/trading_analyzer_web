@@ -159,39 +159,6 @@ export function ThemeTracker() {
     ])
   }, [themes, loadHoldings])
 
-  // Holding rows: try the TradingView app's custom scheme first; if the app
-  // doesn't take over (page stays visible), fall back to the web chart in a
-  // new tab so the journal page stays in place. The anchor href stays the
-  // https URL for long-press/copy.
-  const openHolding = (event: React.MouseEvent, ticker: string) => {
-    event.preventDefault()
-    const encoded = encodeURIComponent(ticker)
-    const webUrl = `https://www.tradingview.com/chart/W0zQq4f4/?symbol=${encoded}`
-    let fallbackTimer: number | undefined
-    const cancelFallback = () => {
-      if (fallbackTimer !== undefined) {
-        window.clearTimeout(fallbackTimer)
-        fallbackTimer = undefined
-      }
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-      window.removeEventListener('blur', cancelFallback)
-      window.removeEventListener('pagehide', cancelFallback)
-    }
-    const onVisibilityChange = () => {
-      if (document.hidden) cancelFallback()
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    window.addEventListener('blur', cancelFallback)
-    window.addEventListener('pagehide', cancelFallback)
-    fallbackTimer = window.setTimeout(() => {
-      cancelFallback()
-      if (!document.hidden) {
-        window.open(webUrl, '_blank', 'noopener,noreferrer')
-      }
-    }, 1200)
-    window.location.href = `tradingview://chart/W0zQq4f4/?symbol=${encoded}`
-  }
-
   // Column sort for an expanded holdings panel, kept per theme ticker.
   // First click on a column sorts descending; clicking the active column
   // toggles direction.
@@ -383,9 +350,8 @@ export function ThemeTracker() {
                                 href={`https://www.tradingview.com/chart/W0zQq4f4/?symbol=${encodeURIComponent(
                                   holding.ticker
                                 )}`}
-                                onClick={(event) =>
-                                  openHolding(event, holding.ticker)
-                                }
+                                target="_blank"
+                                rel="noopener noreferrer"
                                 className="-mx-1 flex items-baseline gap-2 rounded-md px-1 text-sm transition-colors hover:bg-muted"
                               >
                                 <span className="w-16 shrink-0 font-medium">
