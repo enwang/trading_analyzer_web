@@ -2,7 +2,9 @@
 // Yahoo Finance daily bars. "Today" is the live price vs the last completed
 // daily close; "1W" is the live price vs the close 5 trading days back;
 // "1M" is the live price vs the close 21 trading days back (null when fewer
-// than 22 closes are available).
+// than 22 closes are available); "YTD" is the live price vs the last
+// completed close of the previous calendar year (null when the history
+// doesn't reach the prior year-end).
 
 export interface ThemeDefinition {
   name: string
@@ -16,6 +18,7 @@ export interface ThemeQuote {
   today: number | null
   w1: number | null
   m1: number | null
+  ytd: number | null
 }
 
 export const THEMES: ThemeDefinition[] = [
@@ -81,13 +84,14 @@ function pctChange(price: number, base: number): number {
 }
 
 async function fetchThemeQuote({ name, ticker }: ThemeDefinition): Promise<ThemeQuote> {
-  const empty: ThemeQuote = { name, ticker, price: null, today: null, w1: null, m1: null }
+  const empty: ThemeQuote = { name, ticker, price: null, today: null, w1: null, m1: null, ytd: null }
   try {
-    // 3mo of daily bars guarantees enough completed closes for the 21-day
-    // 1M base even around holidays.
+    // 2y of daily bars guarantees enough completed closes for the 21-day
+    // 1M base even around holidays, and always includes the prior
+    // year-end close needed for the YTD base.
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
       ticker
-    )}?range=3mo&interval=1d`
+    )}?range=2y&interval=1d`
     // No custom User-Agent: Yahoo's chart API accepts the default fetch
     // client (same pattern as /api/market/quotes), while a browser UA from
     // datacenter IPs gets rejected.
@@ -106,10 +110,15 @@ async function fetchThemeQuote({ name, ticker }: ThemeDefinition): Promise<Theme
     // Completed bars: dated before today in New York, with a real close.
     // Today's partial bar (if present) is excluded.
     const completed: number[] = []
+    const completedDates: string[] = []
     for (let i = 0; i < timestamps.length; i++) {
       const close = closes[i]
       if (close == null || !Number.isFinite(close)) continue
-      if (nyDateString(timestamps[i]) < todayNy) completed.push(close)
+      const date = nyDateString(timestamps[i])
+      if (date < todayNy) {
+        completed.push(close)
+        completedDates.push(date)
+      }
     }
     if (completed.length === 0) return { ...empty, price }
 
@@ -121,6 +130,15 @@ async function fetchThemeQuote({ name, ticker }: ThemeDefinition): Promise<Theme
     // live price as the 22nd close. Fewer closes than that → null.
     const monthBase =
       completed.length >= 21 ? completed[completed.length - 21] : null
+    // YTD base: the last completed close dated before Jan 1 of the current
+    // year (the final trading day of last year). Bars are chronological, so
+    // the last close before the cutoff wins. No bar that old → null.
+    const yearStart = `${todayNy.slice(0, 4)}-01-01`
+    let yearEndBase: number | null = null
+    for (let i = 0; i < completed.length; i++) {
+      if (completedDates[i] < yearStart) yearEndBase = completed[i]
+      else break
+    }
 
     return {
       name,
@@ -129,6 +147,7 @@ async function fetchThemeQuote({ name, ticker }: ThemeDefinition): Promise<Theme
       today: pctChange(price, lastClose),
       w1: pctChange(price, weekBase),
       m1: monthBase != null ? pctChange(price, monthBase) : null,
+      ytd: yearEndBase != null ? pctChange(price, yearEndBase) : null,
     }
   } catch {
     return empty

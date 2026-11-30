@@ -7,7 +7,7 @@ import type { ThemeQuote } from '@/lib/theme-tracker'
 import { readThemeCache, writeThemeCache } from '@/lib/theme-cache'
 import type { EtfHolding } from '@/lib/theme-holdings'
 
-type Period = 'today' | 'w1' | 'm1'
+type Period = 'today' | 'w1' | 'm1' | 'ytd'
 
 const REFRESH_MS = 60_000
 
@@ -229,6 +229,7 @@ export function ThemeTracker() {
               { key: 'today', label: 'Today' },
               { key: 'w1', label: '1W' },
               { key: 'm1', label: '1M' },
+              { key: 'ytd', label: 'YTD' },
             ] as const
           ).map(({ key, label }) => (
             <button

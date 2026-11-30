@@ -18,8 +18,9 @@ function numOrNull(value: unknown): number | null {
 }
 
 // Coerce untrusted input (API payloads, older cache entries) into full
-// ThemeQuote rows. Fields a stale cache predates — e.g. m1, added after the
-// cache shipped — come out as null and are filled in by the next refresh.
+// ThemeQuote rows. Fields a stale cache predates — e.g. m1 and ytd, added
+// after the cache shipped — come out as null and are filled in by the next
+// refresh.
 export function normalizeThemeQuotes(input: unknown): ThemeQuote[] | null {
   if (!Array.isArray(input)) return null
   const themes: ThemeQuote[] = []
@@ -34,6 +35,7 @@ export function normalizeThemeQuotes(input: unknown): ThemeQuote[] | null {
       today: numOrNull(r.today),
       w1: numOrNull(r.w1),
       m1: numOrNull(r.m1),
+      ytd: numOrNull(r.ytd),
     })
   }
   return themes.length > 0 ? themes : null
