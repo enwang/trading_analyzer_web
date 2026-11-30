@@ -166,7 +166,7 @@ export function ThemeTracker() {
   const openHolding = (event: React.MouseEvent, ticker: string) => {
     event.preventDefault()
     const encoded = encodeURIComponent(ticker)
-    const webUrl = `https://www.tradingview.com/chart/?symbol=${encoded}`
+    const webUrl = `https://www.tradingview.com/chart/W0zQq4f4/?symbol=${encoded}`
     let fallbackTimer: number | undefined
     const cancelFallback = () => {
       if (fallbackTimer !== undefined) {
@@ -189,7 +189,7 @@ export function ThemeTracker() {
         window.open(webUrl, '_blank', 'noopener,noreferrer')
       }
     }, 1200)
-    window.location.href = `tradingview://chart?symbol=${encoded}`
+    window.location.href = `tradingview://chart/W0zQq4f4/?symbol=${encoded}`
   }
 
   // Column sort for an expanded holdings panel, kept per theme ticker.
@@ -380,7 +380,7 @@ export function ThemeTracker() {
                           {sortedHoldings.map((holding) => (
                             <li key={holding.ticker}>
                               <a
-                                href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(
+                                href={`https://www.tradingview.com/chart/W0zQq4f4/?symbol=${encodeURIComponent(
                                   holding.ticker
                                 )}`}
                                 onClick={(event) =>
