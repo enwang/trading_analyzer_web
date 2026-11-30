@@ -32,6 +32,36 @@ type HoldingsState =
   | { status: 'loaded'; holdings: EtfHolding[] }
   | { status: 'error' }
 
+type HoldingsSortKey = 'weight' | 'today'
+
+interface HoldingsSort {
+  key: HoldingsSortKey
+  dir: 'asc' | 'desc'
+}
+
+const DEFAULT_HOLDINGS_SORT: HoldingsSort = { key: 'weight', dir: 'desc' }
+
+function sortHoldings(
+  holdings: EtfHolding[],
+  sort: HoldingsSort
+): EtfHolding[] {
+  const sorted = [...holdings]
+  if (sort.key === 'weight') {
+    sorted.sort((a, b) =>
+      sort.dir === 'desc' ? b.weight - a.weight : a.weight - b.weight
+    )
+    return sorted
+  }
+  // Today: rows without a value always sort last, in both directions.
+  sorted.sort((a, b) => {
+    if (a.today == null && b.today == null) return 0
+    if (a.today == null) return 1
+    if (b.today == null) return -1
+    return sort.dir === 'desc' ? b.today - a.today : a.today - b.today
+  })
+  return sorted
+}
+
 function formatPct(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return '—'
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`
@@ -45,6 +75,9 @@ export function ThemeTracker() {
   const [expandedTicker, setExpandedTicker] = useState<string | null>(null)
   const [holdingsByTicker, setHoldingsByTicker] = useState<
     Record<string, HoldingsState>
+  >({})
+  const [sortByTicker, setSortByTicker] = useState<
+    Record<string, HoldingsSort>
   >({})
   const holdingsStateRef = useRef<Record<string, HoldingsState>>({})
   const inFlightRef = useRef<Set<string>>(new Set())
@@ -126,6 +159,53 @@ export function ThemeTracker() {
     ])
   }, [themes, loadHoldings])
 
+  // Holding rows: try the TradingView app's custom scheme first; if the app
+  // doesn't take over (page stays visible), fall back to the web chart in a
+  // new tab so the journal page stays in place. The anchor href stays the
+  // https URL for long-press/copy.
+  const openHolding = (event: React.MouseEvent, ticker: string) => {
+    event.preventDefault()
+    const encoded = encodeURIComponent(ticker)
+    const webUrl = `https://www.tradingview.com/chart/?symbol=${encoded}`
+    let fallbackTimer: number | undefined
+    const cancelFallback = () => {
+      if (fallbackTimer !== undefined) {
+        window.clearTimeout(fallbackTimer)
+        fallbackTimer = undefined
+      }
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('blur', cancelFallback)
+      window.removeEventListener('pagehide', cancelFallback)
+    }
+    const onVisibilityChange = () => {
+      if (document.hidden) cancelFallback()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('blur', cancelFallback)
+    window.addEventListener('pagehide', cancelFallback)
+    fallbackTimer = window.setTimeout(() => {
+      cancelFallback()
+      if (!document.hidden) {
+        window.open(webUrl, '_blank', 'noopener,noreferrer')
+      }
+    }, 1200)
+    window.location.href = `tradingview://chart?symbol=${encoded}`
+  }
+
+  // Column sort for an expanded holdings panel, kept per theme ticker.
+  // First click on a column sorts descending; clicking the active column
+  // toggles direction.
+  const toggleHoldingsSort = (ticker: string, key: HoldingsSortKey) => {
+    setSortByTicker((prev) => {
+      const current = prev[ticker] ?? DEFAULT_HOLDINGS_SORT
+      const next: HoldingsSort =
+        current.key === key
+          ? { key, dir: current.dir === 'desc' ? 'asc' : 'desc' }
+          : { key, dir: 'desc' }
+      return { ...prev, [ticker]: next }
+    })
+  }
+
   const toggle = (ticker: string) => {
     if (expandedTicker === ticker) {
       setExpandedTicker(null)
@@ -195,6 +275,12 @@ export function ThemeTracker() {
             const positive = value != null && value > 0
             const expanded = expandedTicker === theme.ticker
             const holdingsState = holdingsByTicker[theme.ticker]
+            const holdingsSort =
+              sortByTicker[theme.ticker] ?? DEFAULT_HOLDINGS_SORT
+            const sortedHoldings =
+              holdingsState?.status === 'loaded'
+                ? sortHoldings(holdingsState.holdings, holdingsSort)
+                : []
             return (
               <div
                 key={theme.ticker}
@@ -259,18 +345,47 @@ export function ThemeTracker() {
                         </p>
                         <div className="flex items-baseline gap-2 text-[11px] uppercase tracking-wide text-muted-foreground">
                           <span className="w-16 shrink-0">Symbol</span>
-                          <span className="ml-auto shrink-0">Weight</span>
-                          <span className="w-[4.5rem] shrink-0 text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              toggleHoldingsSort(theme.ticker, 'weight')
+                            }
+                            aria-label="Sort by weight"
+                            className="ml-auto shrink-0 uppercase tracking-wide transition-colors hover:text-foreground"
+                          >
+                            Weight
+                            {holdingsSort.key === 'weight' && (
+                              <span aria-hidden="true">
+                                {holdingsSort.dir === 'desc' ? ' ▼' : ' ▲'}
+                              </span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              toggleHoldingsSort(theme.ticker, 'today')
+                            }
+                            aria-label="Sort by today's change"
+                            className="w-[4.5rem] shrink-0 text-right uppercase tracking-wide transition-colors hover:text-foreground"
+                          >
                             Today
-                          </span>
+                            {holdingsSort.key === 'today' && (
+                              <span aria-hidden="true">
+                                {holdingsSort.dir === 'desc' ? ' ▼' : ' ▲'}
+                              </span>
+                            )}
+                          </button>
                         </div>
                         <ul className="space-y-1">
-                          {holdingsState.holdings.map((holding) => (
+                          {sortedHoldings.map((holding) => (
                             <li key={holding.ticker}>
                               <a
                                 href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(
                                   holding.ticker
                                 )}`}
+                                onClick={(event) =>
+                                  openHolding(event, holding.ticker)
+                                }
                                 className="-mx-1 flex items-baseline gap-2 rounded-md px-1 text-sm transition-colors hover:bg-muted"
                               >
                                 <span className="w-16 shrink-0 font-medium">
