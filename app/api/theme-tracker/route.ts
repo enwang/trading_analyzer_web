@@ -4,7 +4,7 @@ import { fetchThemeQuotes, type ThemeQuote } from '@/lib/theme-tracker'
 export const dynamic = 'force-dynamic'
 
 // Short server-side cache so the page's 60s auto-refresh (and multiple open
-// tabs) don't hammer Yahoo with 25 chart requests per poll.
+// tabs) don't hammer Yahoo with a chart request per theme per poll.
 const CACHE_TTL_MS = 60_000
 
 let cache: { at: number; themes: ThemeQuote[] } | null = null

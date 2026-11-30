@@ -41,6 +41,12 @@ export const THEMES: ThemeDefinition[] = [
   { name: 'China Internet', ticker: 'KWEB' },
   { name: 'Medical', ticker: 'IHI' },
   { name: 'Real Estate', ticker: 'XLRE' },
+  { name: 'Airlines', ticker: 'JETS' },
+  { name: 'Banks', ticker: 'KBE' },
+  { name: 'Bitcoin', ticker: 'IBIT' },
+  { name: 'Retail', ticker: 'XRT' },
+  { name: 'Transports', ticker: 'IYT' },
+  { name: 'Utilities', ticker: 'XLU' },
 ]
 
 interface YahooChartResponse {
@@ -119,7 +125,7 @@ async function fetchThemeQuote({ name, ticker }: ThemeDefinition): Promise<Theme
 }
 
 export async function fetchThemeQuotes(): Promise<ThemeQuote[]> {
-  // Fetch in small batches: 25 simultaneous chart requests can trip
+  // Fetch in small batches: dozens of simultaneous chart requests can trip
   // Yahoo's rate limiting from shared datacenter egress IPs.
   const BATCH_SIZE = 6
   const results: ThemeQuote[] = []

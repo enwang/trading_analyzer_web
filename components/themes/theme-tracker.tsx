@@ -1,8 +1,10 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ThemeQuote } from '@/lib/theme-tracker'
+import type { EtfHolding } from '@/lib/theme-holdings'
 
 type Period = 'today' | 'w1'
 
@@ -20,6 +22,16 @@ interface ThemeTrackerResponse {
   updatedAt: string
 }
 
+interface ThemeHoldingsResponse {
+  etf: string
+  holdings: EtfHolding[]
+}
+
+type HoldingsState =
+  | { status: 'loading' }
+  | { status: 'loaded'; holdings: EtfHolding[] }
+  | { status: 'error' }
+
 function formatPct(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return '—'
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`
@@ -30,6 +42,10 @@ export function ThemeTracker() {
   const [themes, setThemes] = useState<ThemeQuote[] | null>(null)
   const [updatedAt, setUpdatedAt] = useState<string | null>(null)
   const [error, setError] = useState(false)
+  const [expandedTicker, setExpandedTicker] = useState<string | null>(null)
+  const [holdingsByTicker, setHoldingsByTicker] = useState<
+    Record<string, HoldingsState>
+  >({})
 
   const load = useCallback(async () => {
     try {
@@ -49,6 +65,40 @@ export function ThemeTracker() {
     const id = setInterval(() => void load(), REFRESH_MS)
     return () => clearInterval(id)
   }, [load])
+
+  const loadHoldings = useCallback(async (ticker: string) => {
+    setHoldingsByTicker((prev) => ({
+      ...prev,
+      [ticker]: { status: 'loading' },
+    }))
+    try {
+      const res = await fetch(
+        `/api/theme-holdings?etf=${encodeURIComponent(ticker)}`,
+        { cache: 'no-store' }
+      )
+      if (!res.ok) throw new Error('holdings fetch failed')
+      const data = (await res.json()) as ThemeHoldingsResponse
+      setHoldingsByTicker((prev) => ({
+        ...prev,
+        [ticker]: { status: 'loaded', holdings: data.holdings },
+      }))
+    } catch {
+      setHoldingsByTicker((prev) => ({
+        ...prev,
+        [ticker]: { status: 'error' },
+      }))
+    }
+  }, [])
+
+  const toggle = (ticker: string) => {
+    if (expandedTicker === ticker) {
+      setExpandedTicker(null)
+      return
+    }
+    setExpandedTicker(ticker)
+    const state = holdingsByTicker[ticker]
+    if (!state || state.status === 'error') void loadHoldings(ticker)
+  }
 
   const sorted = useMemo(() => {
     if (!themes) return []
@@ -107,11 +157,14 @@ export function ThemeTracker() {
           {sorted.map((theme) => {
             const value = theme[period]
             const positive = value != null && value > 0
+            const expanded = expandedTicker === theme.ticker
+            const holdingsState = holdingsByTicker[theme.ticker]
             return (
               <div
                 key={theme.ticker}
                 className={cn(
-                  'flex items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2.5',
+                  'rounded-xl border bg-card',
+                  expanded && 'col-span-2',
                   value == null
                     ? 'border-border'
                     : positive
@@ -119,29 +172,88 @@ export function ThemeTracker() {
                       : 'border-pink-500/50'
                 )}
               >
-                <div className="min-w-0 truncate text-sm">
-                  {theme.name}
-                  <span className="ml-1.5 text-[11px] text-muted-foreground">
-                    {theme.ticker}
-                  </span>
-                </div>
-                <div
-                  className={cn(
-                    'shrink-0 text-sm font-bold',
-                    value == null
-                      ? 'text-muted-foreground'
-                      : positive
-                        ? 'text-blue-500 dark:text-blue-400'
-                        : 'text-pink-500 dark:text-pink-400'
-                  )}
+                <button
+                  type="button"
+                  onClick={() => toggle(theme.ticker)}
+                  aria-expanded={expanded}
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left"
                 >
-                  {formatPct(value)}
-                </div>
+                  <span className="flex min-w-0 items-center gap-1">
+                    <ChevronDown
+                      className={cn(
+                        'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
+                        expanded && 'rotate-180'
+                      )}
+                    />
+                    <span className="min-w-0 truncate text-sm">
+                      {theme.name}
+                      <span className="ml-1.5 text-[11px] text-muted-foreground">
+                        {theme.ticker}
+                      </span>
+                    </span>
+                  </span>
+                  <span
+                    className={cn(
+                      'shrink-0 text-sm font-bold',
+                      value == null
+                        ? 'text-muted-foreground'
+                        : positive
+                          ? 'text-blue-500 dark:text-blue-400'
+                          : 'text-pink-500 dark:text-pink-400'
+                    )}
+                  >
+                    {formatPct(value)}
+                  </span>
+                </button>
+
+                {expanded && (
+                  <div className="border-t px-3 py-2.5">
+                    {!holdingsState || holdingsState.status === 'loading' ? (
+                      <p className="text-xs text-muted-foreground">
+                        Loading holdings…
+                      </p>
+                    ) : holdingsState.status === 'error' ? (
+                      <p className="text-xs text-muted-foreground">
+                        Holdings unavailable right now.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                          Top holdings · {theme.ticker}
+                        </p>
+                        <ul className="space-y-1">
+                          {holdingsState.holdings.map((holding) => (
+                            <li
+                              key={holding.ticker}
+                              className="flex items-baseline gap-2 text-sm"
+                            >
+                              <span className="w-16 shrink-0 font-medium">
+                                {holding.ticker}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                                {holding.name}
+                              </span>
+                              <span className="shrink-0 tabular-nums">
+                                {holding.weight.toFixed(2)}%
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )
           })}
         </div>
       )}
+
+      <p className="text-xs text-muted-foreground">
+        Themes follow Deepvue&apos;s 31-theme classification. Performance and
+        holdings are shown via representative ETFs, since Deepvue&apos;s own
+        baskets are not public.
+      </p>
     </div>
   )
 }
