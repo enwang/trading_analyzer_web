@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ThemeQuote } from '@/lib/theme-tracker'
@@ -46,6 +46,13 @@ export function ThemeTracker() {
   const [holdingsByTicker, setHoldingsByTicker] = useState<
     Record<string, HoldingsState>
   >({})
+  const holdingsStateRef = useRef<Record<string, HoldingsState>>({})
+  const inFlightRef = useRef<Set<string>>(new Set())
+  const prefetchStartedRef = useRef(false)
+
+  useEffect(() => {
+    holdingsStateRef.current = holdingsByTicker
+  }, [holdingsByTicker])
 
   const load = useCallback(async () => {
     try {
@@ -67,6 +74,11 @@ export function ThemeTracker() {
   }, [load])
 
   const loadHoldings = useCallback(async (ticker: string) => {
+    // Dedupe: never run two fetches for the same ticker, and never refetch
+    // holdings that already loaded (prefetch and click share this path).
+    if (inFlightRef.current.has(ticker)) return
+    if (holdingsStateRef.current[ticker]?.status === 'loaded') return
+    inFlightRef.current.add(ticker)
     setHoldingsByTicker((prev) => ({
       ...prev,
       [ticker]: { status: 'loading' },
@@ -87,8 +99,32 @@ export function ThemeTracker() {
         ...prev,
         [ticker]: { status: 'error' },
       }))
+    } finally {
+      inFlightRef.current.delete(ticker)
     }
   }, [])
+
+  // Prefetch holdings for every theme once the list has rendered, in small
+  // concurrent batches, so expanding a theme is instant. Runs once per page
+  // load; the 60s theme refresh does not retrigger it.
+  useEffect(() => {
+    if (!themes || prefetchStartedRef.current) return
+    prefetchStartedRef.current = true
+    const queue = themes.map((theme) => theme.ticker)
+    const runWorker = async () => {
+      while (queue.length > 0) {
+        const ticker = queue.shift()
+        if (!ticker) break
+        await loadHoldings(ticker)
+      }
+    }
+    void Promise.all([
+      runWorker(),
+      runWorker(),
+      runWorker(),
+      runWorker(),
+    ])
+  }, [themes, loadHoldings])
 
   const toggle = (ticker: string) => {
     if (expandedTicker === ticker) {
@@ -235,8 +271,6 @@ export function ThemeTracker() {
                                 href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(
                                   holding.ticker
                                 )}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
                                 className="-mx-1 flex items-baseline gap-2 rounded-md px-1 text-sm transition-colors hover:bg-muted"
                               >
                                 <span className="w-16 shrink-0 font-medium">
