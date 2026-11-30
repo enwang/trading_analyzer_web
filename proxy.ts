@@ -34,7 +34,7 @@ export async function proxy(request: NextRequest) {
     supabaseResponse.cookies.getAll().forEach((cookie) => responseWithUser.cookies.set(cookie))
     supabaseResponse = responseWithUser
   }
-  const protectedRoutes = ['/overview', '/trades', '/winners', '/losers', '/analysis', '/import']
+  const protectedRoutes = ['/overview', '/trades', '/winners', '/losers', '/analysis', '/themes', '/import']
 
   // Redirect unauthenticated users away from dashboard routes
   if (!user && protectedRoutes.some((route) => pathname.startsWith(route))) {

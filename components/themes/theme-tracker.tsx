@@ -1,0 +1,147 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { cn } from '@/lib/utils'
+import type { ThemeQuote } from '@/lib/theme-tracker'
+
+type Period = 'today' | 'w1'
+
+const REFRESH_MS = 60_000
+
+const PT_TIME = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Los_Angeles',
+  hour: 'numeric',
+  minute: '2-digit',
+  second: '2-digit',
+})
+
+interface ThemeTrackerResponse {
+  themes: ThemeQuote[]
+  updatedAt: string
+}
+
+function formatPct(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`
+}
+
+export function ThemeTracker() {
+  const [period, setPeriod] = useState<Period>('today')
+  const [themes, setThemes] = useState<ThemeQuote[] | null>(null)
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null)
+  const [error, setError] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch('/api/theme-tracker', { cache: 'no-store' })
+      if (!res.ok) throw new Error('theme tracker fetch failed')
+      const data = (await res.json()) as ThemeTrackerResponse
+      setThemes(data.themes)
+      setUpdatedAt(data.updatedAt)
+      setError(false)
+    } catch {
+      setError(true)
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+    const id = setInterval(() => void load(), REFRESH_MS)
+    return () => clearInterval(id)
+  }, [load])
+
+  const sorted = useMemo(() => {
+    if (!themes) return []
+    return [...themes].sort((a, b) => {
+      const av = a[period]
+      const bv = b[period]
+      if (av == null && bv == null) return 0
+      if (av == null) return 1
+      if (bv == null) return -1
+      return bv - av
+    })
+  }, [themes, period])
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-xl font-semibold">Theme Tracker</h1>
+          {updatedAt && (
+            <span className="text-xs text-muted-foreground">
+              Updated {PT_TIME.format(new Date(updatedAt))} PT
+            </span>
+          )}
+        </div>
+        <div className="flex gap-1">
+          {(
+            [
+              { key: 'today', label: 'Today' },
+              { key: 'w1', label: '1W' },
+            ] as const
+          ).map(({ key, label }) => (
+            <button
+              key={key}
+              onClick={() => setPeriod(key)}
+              className={cn(
+                'rounded-full border px-3.5 py-1 text-sm transition-colors',
+                period === key
+                  ? 'border-primary bg-primary font-semibold text-primary-foreground'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {error && themes == null ? (
+        <p className="text-sm text-muted-foreground">
+          Couldn&apos;t load theme data. Retrying automatically…
+        </p>
+      ) : themes == null ? (
+        <p className="text-sm text-muted-foreground">Loading theme data…</p>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          {sorted.map((theme) => {
+            const value = theme[period]
+            const positive = value != null && value > 0
+            return (
+              <div
+                key={theme.ticker}
+                className={cn(
+                  'flex items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2.5',
+                  value == null
+                    ? 'border-border'
+                    : positive
+                      ? 'border-blue-500/60'
+                      : 'border-pink-500/50'
+                )}
+              >
+                <div className="min-w-0 truncate text-sm">
+                  {theme.name}
+                  <span className="ml-1.5 text-[11px] text-muted-foreground">
+                    {theme.ticker}
+                  </span>
+                </div>
+                <div
+                  className={cn(
+                    'shrink-0 text-sm font-bold',
+                    value == null
+                      ? 'text-muted-foreground'
+                      : positive
+                        ? 'text-blue-500 dark:text-blue-400'
+                        : 'text-pink-500 dark:text-pink-400'
+                  )}
+                >
+                  {formatPct(value)}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
