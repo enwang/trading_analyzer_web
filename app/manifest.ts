@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'Trading Journal',
     short_name: 'Trading Journal',
     description: 'Personal trading analytics dashboard',
-    start_url: '/overview',
+    start_url: '/',
     display: 'standalone',
     background_color: '#0b1220',
     theme_color: '#0b1220',
