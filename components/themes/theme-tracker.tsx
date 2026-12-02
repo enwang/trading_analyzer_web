@@ -259,7 +259,7 @@ export function ThemeTracker() {
           <p className="text-sm text-muted-foreground">Loading theme data…</p>
         ) : null
       ) : (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 items-start gap-2">
           {sorted.map((theme) => {
             const value = theme[period]
             const positive = value != null && value > 0
@@ -276,7 +276,12 @@ export function ThemeTracker() {
                 key={theme.ticker}
                 className={cn(
                   'rounded-xl border bg-card',
-                  expanded && 'col-span-2',
+                  // On phones the expanded panel takes the full row (a
+                  // half-width column is too narrow for the holdings list);
+                  // on md+ screens it stays in its own column so expanding
+                  // never displaces the other column or leaves a wide,
+                  // mostly-empty full-row panel.
+                  expanded && 'col-span-2 md:col-span-1',
                   value == null
                     ? 'border-border'
                     : positive
