@@ -26,7 +26,7 @@ type OpenTradeForRisk = { symbol: string; side: 'long' | 'short' | null; shares:
 type OpenTrade = { symbol: string; side: 'long' | 'short' | null; shares: number | null; entryPrice: number | null; realizedPnl: number | null }
 
 export type CardConfig =
-  | { id: string; type: 'account-summary'; accountEquity: number | null; startEquity: number | null; netDeposits: number; trades: OpenTradeForRisk[] }
+  | { id: string; type: 'account-summary'; accountEquity: number | null; startEquity: number | null; netDeposits: number; gain?: number | null; trades: OpenTradeForRisk[] }
   | { id: string; type: 'open-pnl'; trades: OpenTrade[] }
   | { id: string; type: 'open-risk'; trades: OpenTradeForRisk[]; accountEquity: number | null }
   | { id: string; type: 'kpi'; label: React.ReactNode; value: React.ReactNode; sub?: string; trend?: 'up' | 'down'; href?: string; hoverTitle?: string; hoverItems?: string[]; hideOnMobile?: boolean }
@@ -56,7 +56,7 @@ const MOBILE_CARD_ORDER = [
 function renderCard(card: CardConfig) {
   switch (card.type) {
     case 'account-summary':
-      return <AccountSummaryCard accountEquity={card.accountEquity} startEquity={card.startEquity} netDeposits={card.netDeposits} trades={card.trades} />
+      return <AccountSummaryCard accountEquity={card.accountEquity} startEquity={card.startEquity} netDeposits={card.netDeposits} gain={card.gain} trades={card.trades} />
     case 'open-pnl':
       return <OpenPnlCard trades={card.trades} />
     case 'open-risk':

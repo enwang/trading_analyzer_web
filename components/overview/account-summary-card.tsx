@@ -22,11 +22,15 @@ export function AccountSummaryCard({
   accountEquity,
   startEquity,
   netDeposits = 0,
+  gain: gainOverride,
   trades,
 }: {
   accountEquity: number | null
   startEquity: number | null
   netDeposits?: number
+  /** Precomputed period gain (account-equity logic). When provided, it is
+   * shown as-is so this card and the Net P&L KPI always agree. */
+  gain?: number | null
   trades: OpenTradeForRisk[]
 }) {
   const symbols = useMemo(
@@ -73,7 +77,9 @@ export function AccountSummaryCard({
     return risk
   }, [trades, quotes])
 
-  const gain = accountEquity != null && startEquity != null ? accountEquity - startEquity - netDeposits : null
+  const gain = gainOverride !== undefined
+    ? gainOverride
+    : accountEquity != null && startEquity != null ? accountEquity - startEquity - netDeposits : null
   const floor = accountEquity != null ? accountEquity - totalRisk : null
 
   return (

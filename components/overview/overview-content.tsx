@@ -264,6 +264,39 @@ export function OverviewContent({
       .reduce((sum, r) => sum + r.amount, 0)
   }, [cashDeposits, startDate, navData])
 
+  // Single source of truth for period P&L: the account-equity logic.
+  // P&L = NAV(end) − NAV(baseline) − net deposits inside the window, over
+  // the same effective window the KPI stats use (chart month window when
+  // set, else the page date range; baseline = last NAV row before the
+  // window, the same convention as the equity curve / monthly returns).
+  // The Net P&L KPI and the Account Value card both render this number,
+  // so the two can never disagree. A sum of closed-trade P&L over the
+  // window systematically misses open-position moves, the in-window part
+  // of trades opened before the window, and interest/dividends/fees.
+  const windowGain = useMemo(() => {
+    if (navData.length === 0) return null
+    const start = chartFrom ? `${chartFrom}-01` : startDate
+    const end = chartFrom && chartTo ? monthWindow(chartTo).end : null
+    const endRow = end
+      ? [...navData].filter(r => r.report_date <= end).pop()
+      : navData[navData.length - 1]
+    if (!endRow) return null
+    const baseRow = start
+      ? [...navData].filter(r => r.report_date < start).pop() ?? navData.find(r => r.report_date >= start)
+      : navData[0]
+    if (!baseRow) return null
+    const depStart = start ?? navData[0].report_date
+    const deposits = cashDeposits
+      .filter(r => {
+        const d = r.transaction_ts.slice(0, 10)
+        return d >= depStart && (end == null || d <= end)
+      })
+      .reduce((sum, r) => sum + r.amount, 0)
+    return endRow.total - baseRow.total - deposits
+  }, [navData, cashDeposits, chartFrom, chartTo, startDate])
+
+  const pnlValue = windowGain ?? stats.netPnl
+
   const largestWinTrade = closedFiltered.length
     ? closedFiltered.reduce((best, t) => (best == null || (t.pnl ?? -Infinity) > (best.pnl ?? -Infinity) ? t : best), null as typeof closedFiltered[number] | null)
     : null
@@ -272,8 +305,8 @@ export function OverviewContent({
     : null
 
   const cards: CardConfig[] = [
-    { id: 'account-summary', type: 'account-summary', accountEquity: latestNav, startEquity, netDeposits, trades: openTradesForRisk },
-    { id: 'net-pnl', type: 'kpi', label: 'Net P&L', value: fmt(stats.netPnl), trend: stats.netPnl >= 0 ? 'up' : 'down' },
+    { id: 'account-summary', type: 'account-summary', accountEquity: latestNav, startEquity, netDeposits, gain: windowGain, trades: openTradesForRisk },
+    { id: 'net-pnl', type: 'kpi', label: 'Net P&L', value: fmt(pnlValue), trend: pnlValue >= 0 ? 'up' : 'down' },
     { id: 'open-pnl', type: 'open-pnl', trades: openTrades },
     { id: 'open-risk', type: 'open-risk', trades: openTradesForRisk, accountEquity: latestNav },
     { id: 'win-rate', type: 'kpi', label: 'Win Rate', value: fmtPct(stats.winRate), sub: stats.nBreakevens > 0 ? `${stats.nWins}W / ${stats.nLosses}L / ${stats.nBreakevens}B` : `${stats.nWins}W / ${stats.nLosses}L` },
