@@ -4,6 +4,7 @@ import { rowToTrade } from '@/types/trade'
 import { normalizeTradesForDisplay } from '@/lib/trades'
 import { OverviewSyncButton } from '@/components/overview/overview-sync-button'
 import { PwaLandingBounce } from '@/components/layout/pwa-landing-bounce'
+import { PwaLandingBounceScript } from '@/components/layout/pwa-landing-bounce-script'
 import { OverviewContent } from '@/components/overview/overview-content'
 
 async function fetchTickerReturns(symbol: string, startDate: string, endDate: string): Promise<{ date: string; pct: number }[]> {
@@ -77,6 +78,7 @@ export default async function OverviewPage() {
 
   return (
     <div className="space-y-6">
+      <PwaLandingBounceScript />
       <PwaLandingBounce />
       <div className="flex items-start justify-between gap-3">
         <h1 className="text-xl font-semibold">Overview</h1>

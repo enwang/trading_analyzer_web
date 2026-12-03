@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { isUsRegularMarketHours } from '@/lib/market-hours'
-import { LANDING_SESSION_KEY } from '@/components/layout/pwa-landing-bounce'
+import { LANDING_SESSION_KEY } from '@/lib/landing-session'
 
 // Landing decision for the app root (and the PWA start_url): during US
 // regular market hours Wilson wants Themes first, otherwise the Overview.

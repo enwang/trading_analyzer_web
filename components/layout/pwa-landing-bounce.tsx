@@ -3,8 +3,9 @@
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { isUsRegularMarketHours } from '@/lib/market-hours'
+import { LANDING_SESSION_KEY } from '@/lib/landing-session'
 
-export const LANDING_SESSION_KEY = 'tj-landing-decided'
+export { LANDING_SESSION_KEY }
 
 // iOS keeps the launch URL a home-screen web app was added with, so installs
 // from before the manifest start_url change still cold-open straight on
