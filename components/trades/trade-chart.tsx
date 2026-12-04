@@ -829,15 +829,19 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
     // the pane's right edge. A price line always spans the full chart width,
     // so use a line series instead; exclude it from autoscaling so the candle
     // price scale is unaffected.
-    // Segment start: on intraday timeframes the stop is normally the low of
-    // the entry day (LoD), so start at the entry-day bar that printed that
-    // low (at or before the entry bar). On daily/weekly, start at the entry bar.
+    // Segment start (Wilson's convention, 2026-12-03): his recorded stop is
+    // either the entry day's low up to the entry — then start at the bar
+    // that printed that low — or, when it is not the day low, the extreme of
+    // the 5-minute bar right before the entry bar — then start at that bar.
+    // Verified on MRNA 2026-12-03: stop 234.80 ≈ day low 234.78 (LoD bar);
+    // stop 236.10 vs day low 234.78 (prev bar).
     if (initialStopLoss != null && Number.isFinite(initialStopLoss) && initialStopLoss > 0 && candles.length > 1) {
       const entryBarSec = meta.entryTimeSec != null
         ? nearestCandleTimeSec(candles, meta.entryTimeSec)
         : null
       let startSec = entryBarSec ?? candles[0].time
       if ((timeframe === '5' || timeframe === '60') && entryBarSec != null && meta.entryTimeSec != null) {
+        const stopAdj = initialStopLoss / basisFactor
         const entryDayKey = swingMarketDateKey(meta.entryTimeSec)
         let lodBar: Candle | null = null
         for (const candle of candles) {
@@ -845,7 +849,14 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
           if (swingMarketDateKey(candle.time) !== entryDayKey) continue
           if (!lodBar || candle.low < lodBar.low) lodBar = candle
         }
-        if (lodBar) startSec = lodBar.time
+        const matchesDayLow = lodBar != null && stopAdj > 0
+          && Math.abs(stopAdj - lodBar.low) / stopAdj <= 0.0015
+        if (matchesDayLow && lodBar) {
+          startSec = lodBar.time
+        } else if (timeframe === '5') {
+          const entryIdx = candles.findIndex((candle) => candle.time === entryBarSec)
+          if (entryIdx > 0) startSec = candles[entryIdx - 1].time
+        }
       }
       const lastSec = candles[candles.length - 1].time
       const intervalSec = Math.max(1, lastSec - candles[candles.length - 2].time)
