@@ -13,6 +13,12 @@ export interface EtfHolding {
   weight: number
   /** Today's % change vs the prior close, or null when no price was found. */
   today: number | null
+  /** % change vs the close 5 trading days back (same definition as the theme list). */
+  w1: number | null
+  /** % change vs the close 21 trading days back; null with <21 completed closes. */
+  m1: number | null
+  /** % change vs the last completed close of the previous calendar year. */
+  ytd: number | null
 }
 
 const MAX_HOLDINGS = 25
@@ -138,7 +144,7 @@ export async function fetchEtfHoldings(
       })
       if (!response.ok) continue
       const holdings = parseHoldingsTable(await response.text())
-      if (holdings) return enrichWithToday(holdings)
+      if (holdings) return enrichWithPeriods(holdings)
     } catch {
       // Timed out or network error — try the fallback URL.
     }
@@ -146,9 +152,11 @@ export async function fetchEtfHoldings(
   return null
 }
 
-// --- Today's % change per holding, from Yahoo daily bars -----------------
-// Same definition as lib/theme-tracker's "today": the live price vs the
-// last completed daily close (bars dated before today in New York).
+// --- Period % changes per holding, from Yahoo daily bars ----------------
+// Same definitions as lib/theme-tracker's theme quotes: "today" is the
+// live price vs the last completed daily close (bars dated before today in
+// New York), "w1" vs the close 5 trading days back, "m1" vs the close 21
+// trading days back, "ytd" vs the last completed close of the prior year.
 
 interface YahooChartResponse {
   chart?: {
@@ -205,21 +213,36 @@ function pricingCandidates(rawTicker: string): string[] {
   return candidates
 }
 
+export interface PeriodPcts {
+  today: number | null
+  w1: number | null
+  m1: number | null
+  ytd: number | null
+}
+
+const NO_PERIODS: PeriodPcts = { today: null, w1: null, m1: null, ytd: null }
+
 interface QuoteOutcome {
-  pct: number | null
+  periods: PeriodPcts
   /** True when Yahoo says the symbol does not exist (404 / error payload). */
   notFound: boolean
 }
 
-async function fetchTodayPctForSymbol(
+function pctChange(price: number, base: number): number {
+  return Math.round((price / base - 1) * 10000) / 100
+}
+
+async function fetchPeriodsForSymbol(
   symbol: string,
   crypto: boolean
 ): Promise<QuoteOutcome> {
   let response: Response
   try {
+    // 2y of daily bars: enough completed closes for the 21-day 1M base
+    // and the prior year-end close the YTD base needs.
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
       symbol
-    )}?range=1mo&interval=1d`
+    )}?range=2y&interval=1d`
     // No custom User-Agent: Yahoo's chart API accepts the default fetch
     // client, while a browser UA from datacenter IPs gets rejected.
     response = await fetch(url, {
@@ -227,22 +250,22 @@ async function fetchTodayPctForSymbol(
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     })
   } catch {
-    return { pct: null, notFound: false }
+    return { periods: NO_PERIODS, notFound: false }
   }
-  if (response.status === 404) return { pct: null, notFound: true }
-  if (!response.ok) return { pct: null, notFound: false }
+  if (response.status === 404) return { periods: NO_PERIODS, notFound: true }
+  if (!response.ok) return { periods: NO_PERIODS, notFound: false }
 
   let payload: YahooChartResponse
   try {
     payload = (await response.json()) as YahooChartResponse
   } catch {
-    return { pct: null, notFound: false }
+    return { periods: NO_PERIODS, notFound: false }
   }
   const result = payload.chart?.result?.[0]
-  if (!result) return { pct: null, notFound: true }
+  if (!result) return { periods: NO_PERIODS, notFound: true }
   const price = result.meta?.regularMarketPrice
   if (typeof price !== 'number' || !Number.isFinite(price)) {
-    return { pct: null, notFound: false }
+    return { periods: NO_PERIODS, notFound: false }
   }
 
   const timestamps = result.timestamp ?? []
@@ -252,47 +275,71 @@ async function fetchTodayPctForSymbol(
   const fmt = crypto ? UTC_DATE : NY_DATE
   const today = fmt.format(new Date())
 
-  let lastClose: number | null = null
+  // Completed bars: dated before today, with a real close, chronological.
+  const completed: number[] = []
+  const completedDates: string[] = []
   for (let i = 0; i < timestamps.length; i++) {
     const close = closes[i]
     if (close == null || !Number.isFinite(close)) continue
-    if (fmt.format(new Date(timestamps[i] * 1000)) < today) {
-      lastClose = close
+    const date = fmt.format(new Date(timestamps[i] * 1000))
+    if (date < today) {
+      completed.push(close)
+      completedDates.push(date)
     }
   }
   // The symbol exists (it has a live price) but has no completed prior
-  // close yet — keep the row and let the UI show a dash for today.
-  if (lastClose == null || lastClose === 0) {
-    return { pct: null, notFound: false }
+  // close yet — keep the row and let the UI show dashes.
+  if (completed.length === 0) {
+    return { periods: NO_PERIODS, notFound: false }
   }
+
+  const lastClose = completed[completed.length - 1]
+  const weekBase =
+    completed.length >= 5 ? completed[completed.length - 5] : completed[0]
+  const monthBase =
+    completed.length >= 21 ? completed[completed.length - 21] : null
+  const yearStart = `${today.slice(0, 4)}-01-01`
+  let yearEndBase: number | null = null
+  for (let i = 0; i < completed.length; i++) {
+    if (completedDates[i] < yearStart) yearEndBase = completed[i]
+    else break
+  }
+
   return {
-    pct: Math.round((price / lastClose - 1) * 10000) / 100,
+    periods: {
+      today: pctChange(price, lastClose),
+      w1: pctChange(price, weekBase),
+      m1: monthBase != null ? pctChange(price, monthBase) : null,
+      ytd: yearEndBase != null ? pctChange(price, yearEndBase) : null,
+    },
     notFound: false,
   }
 }
 
-interface TodayResult {
-  pct: number | null
+interface PeriodsResult {
+  periods: PeriodPcts
   /** True when every candidate symbol was a Yahoo 404 — no such listing. */
   missing: boolean
 }
 
-async function fetchTodayPct(rawTicker: string): Promise<TodayResult> {
+async function fetchPeriods(rawTicker: string): Promise<PeriodsResult> {
   let sawCandidate = false
   let allNotFound = true
   for (const symbol of pricingCandidates(rawTicker)) {
     sawCandidate = true
-    const outcome = await fetchTodayPctForSymbol(
+    const outcome = await fetchPeriodsForSymbol(
       symbol,
       symbol === 'BTC-USD'
     )
-    if (outcome.pct != null) return { pct: outcome.pct, missing: false }
+    if (outcome.periods.today != null) {
+      return { periods: outcome.periods, missing: false }
+    }
     if (!outcome.notFound) allNotFound = false
   }
-  return { pct: null, missing: sawCandidate && allNotFound }
+  return { periods: NO_PERIODS, missing: sawCandidate && allNotFound }
 }
 
-async function enrichWithToday(
+async function enrichWithPeriods(
   parsed: ParsedHolding[]
 ): Promise<EtfHolding[]> {
   // Batched like fetchThemeQuotes: dozens of simultaneous chart requests
@@ -302,19 +349,19 @@ async function enrichWithToday(
   for (let i = 0; i < parsed.length; i += BATCH_SIZE) {
     const batch = parsed.slice(i, i + BATCH_SIZE)
     const results = await Promise.all(
-      batch.map((h) => fetchTodayPct(h.rawTicker))
+      batch.map((h) => fetchPeriods(h.rawTicker))
     )
     batch.forEach((h, j) => {
       // A holding Yahoo cannot price under any candidate (e.g. WGMI's
       // DGX.V, a TSX Venture listing with no Yahoo quote) is omitted
       // entirely rather than shown as a permanent dash row. Transient
-      // failures keep the row with today = null.
+      // failures keep the row with null period values.
       if (results[j].missing) return
       enriched.push({
         ticker: h.ticker,
         name: h.name,
         weight: h.weight,
-        today: results[j].pct,
+        ...results[j].periods,
       })
     })
   }

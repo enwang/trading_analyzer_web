@@ -33,7 +33,7 @@ type HoldingsState =
   | { status: 'loaded'; holdings: EtfHolding[] }
   | { status: 'error' }
 
-type HoldingsSortKey = 'weight' | 'today'
+type HoldingsSortKey = 'weight' | 'change'
 
 interface HoldingsSort {
   key: HoldingsSortKey
@@ -42,9 +42,17 @@ interface HoldingsSort {
 
 const DEFAULT_HOLDINGS_SORT: HoldingsSort = { key: 'weight', dir: 'desc' }
 
+const PERIOD_LABELS: Record<Period, string> = {
+  today: 'Today',
+  w1: '1W',
+  m1: '1M',
+  ytd: 'YTD',
+}
+
 function sortHoldings(
   holdings: EtfHolding[],
-  sort: HoldingsSort
+  sort: HoldingsSort,
+  period: Period
 ): EtfHolding[] {
   const sorted = [...holdings]
   if (sort.key === 'weight') {
@@ -53,12 +61,15 @@ function sortHoldings(
     )
     return sorted
   }
-  // Today: rows without a value always sort last, in both directions.
+  // Change (for the selected period): rows without a value always sort
+  // last, in both directions.
   sorted.sort((a, b) => {
-    if (a.today == null && b.today == null) return 0
-    if (a.today == null) return 1
-    if (b.today == null) return -1
-    return sort.dir === 'desc' ? b.today - a.today : a.today - b.today
+    const av = a[period]
+    const bv = b[period]
+    if (av == null && bv == null) return 0
+    if (av == null) return 1
+    if (bv == null) return -1
+    return sort.dir === 'desc' ? bv - av : av - bv
   })
   return sorted
 }
@@ -269,7 +280,7 @@ export function ThemeTracker() {
               sortByTicker[theme.ticker] ?? DEFAULT_HOLDINGS_SORT
             const sortedHoldings =
               holdingsState?.status === 'loaded'
-                ? sortHoldings(holdingsState.holdings, holdingsSort)
+                ? sortHoldings(holdingsState.holdings, holdingsSort, period)
                 : []
             return (
               <div
@@ -358,13 +369,13 @@ export function ThemeTracker() {
                           <button
                             type="button"
                             onClick={() =>
-                              toggleHoldingsSort(theme.ticker, 'today')
+                              toggleHoldingsSort(theme.ticker, 'change')
                             }
-                            aria-label="Sort by today's change"
+                            aria-label="Sort by change for the selected period"
                             className="w-[4.5rem] shrink-0 text-right uppercase tracking-wide transition-colors hover:text-foreground"
                           >
-                            Today
-                            {holdingsSort.key === 'today' && (
+                            {PERIOD_LABELS[period]}
+                            {holdingsSort.key === 'change' && (
                               <span aria-hidden="true">
                                 {holdingsSort.dir === 'desc' ? ' ▼' : ' ▲'}
                               </span>
@@ -391,14 +402,14 @@ export function ThemeTracker() {
                                 <span
                                   className={cn(
                                     'w-[4.5rem] shrink-0 text-right tabular-nums font-medium',
-                                    holding.today == null
+                                    holding[period] == null
                                       ? 'text-muted-foreground'
-                                      : holding.today > 0
+                                      : holding[period]! > 0
                                         ? 'text-blue-500 dark:text-blue-400'
                                         : 'text-pink-500 dark:text-pink-400'
                                   )}
                                 >
-                                  {formatPct(holding.today)}
+                                  {formatPct(holding[period])}
                                 </span>
                               </a>
                             </li>

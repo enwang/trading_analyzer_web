@@ -391,6 +391,13 @@ export function TradeDetailTabs(props: Props) {
     ? `${((pnl / mfe) * 100).toFixed(1)}%`
     : null
 
+  // MFE in R: the same initial-risk denominator the R Multiple uses.
+  const riskAmountForR = stopLossFirst ? calculatedInitialRisk : parsedInitialRisk
+  const mfeR =
+    mfe != null && riskAmountForR != null && riskAmountForR > 0
+      ? mfe / riskAmountForR
+      : null
+
   const mergedLegs = mergeExecutionLegs(executionLegs)
 
   // ── render ────────────────────────────────────────────────────────────────
@@ -495,7 +502,7 @@ export function TradeDetailTabs(props: Props) {
                     MFE<InfoTooltip text="Maximum Favorable Excursion — largest unrealized gain from entry to exit." />
                   </span>
                   <span className="text-xs font-medium text-emerald-600">
-                    {mfeMaeLoading ? '…' : mfe != null ? `$${mfe.toFixed(2)}${mfePct != null ? ` (${(mfePct * 100).toFixed(1)}%)` : ''}` : '—'}
+                    {mfeMaeLoading ? '…' : mfe != null ? `$${mfe.toFixed(2)}${mfePct != null ? ` (${(mfePct * 100).toFixed(1)}%)` : ''}${mfeR != null ? ` · ${mfeR.toFixed(2)}R` : ''}` : '—'}
                   </span>
                 </div>
                 {mfeMaeDebug && entryPrice != null && (
