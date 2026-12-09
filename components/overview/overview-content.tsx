@@ -220,6 +220,20 @@ export function OverviewContent({
 
   const stats = useMemo(() => computeSummary(statsTrades), [statsTrades])
 
+  // The Trades card drills into exactly the trades behind its W/L/B counts:
+  // closed trades whose exit day falls in the effective stats window (the
+  // chart month window when one is set, else the page date range). The
+  // /trades page applies the same exit-day window, so the list it shows
+  // always matches the numbers on the card.
+  const tradesHref = useMemo(() => {
+    if (chartFrom) {
+      const from = `${chartFrom}-01`
+      const to = chartTo ? monthWindow(chartTo).end : null
+      return to ? `/trades?from=${from}&to=${to}` : `/trades?from=${from}`
+    }
+    return startDate ? `/trades?from=${startDate}` : '/trades'
+  }, [chartFrom, chartTo, startDate])
+
   const closedFiltered = useMemo(
     () => statsTrades.filter(t => t.exitTime && t.pnl != null),
     [statsTrades]
@@ -317,6 +331,7 @@ export function OverviewContent({
       id: 'trades',
       type: 'kpi',
       label: 'Trades',
+      href: tradesHref,
       value: (
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-base leading-tight sm:text-lg">
           <span className="whitespace-nowrap">

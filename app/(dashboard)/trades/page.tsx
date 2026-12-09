@@ -7,10 +7,12 @@ import { TradesTable } from '@/components/trades/trades-table'
 export default async function TradesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string; tz?: string; symbol?: string; q?: string }>
+  searchParams: Promise<{ date?: string; tz?: string; symbol?: string; q?: string; from?: string; to?: string }>
 }) {
-  const { date, tz, symbol } = await searchParams
+  const { date, tz, symbol, from, to } = await searchParams
   const safeDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null
+  const safeFrom = from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : null
+  const safeTo = to && /^\d{4}-\d{2}-\d{2}$/.test(to) ? to : null
   const safeTz = tz && /^[A-Za-z_]+\/[A-Za-z_]+(?:\/[A-Za-z_]+)?$/.test(tz) ? tz : null
   const safeSymbol = symbol && /^[A-Za-z0-9.^-]{1,10}$/.test(symbol) ? symbol.toUpperCase() : null
   const supabase = await createClient()
@@ -36,6 +38,17 @@ export default async function TradesPage({
     .map(rowToTrade))
     .filter((t) => {
       if (safeSymbol && t.symbol !== safeSymbol) return false
+      // Exit-day range (from the Overview Trades card drill-in): closed
+      // trades whose exit day — the same UTC day slice the Overview stats
+      // window uses — falls inside [from, to]. Takes precedence over the
+      // single-day filter.
+      if (safeFrom || safeTo) {
+        if (!t.exitTime) return false
+        const day = t.exitTime.slice(0, 10)
+        if (safeFrom && day < safeFrom) return false
+        if (safeTo && day > safeTo) return false
+        return true
+      }
       if (!safeDate) return true
       const tradeDate = t.exitTime
         ? new Intl.DateTimeFormat('en-CA', {
