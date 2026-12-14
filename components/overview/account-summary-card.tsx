@@ -23,6 +23,7 @@ export function AccountSummaryCard({
   startEquity,
   netDeposits = 0,
   gain: gainOverride,
+  gainBase,
   trades,
 }: {
   accountEquity: number | null
@@ -31,6 +32,8 @@ export function AccountSummaryCard({
   /** Precomputed period gain (account-equity logic). When provided, it is
    * shown as-is so this card and the Net P&L KPI always agree. */
   gain?: number | null
+  /** Baseline NAV the period gain is measured from; denominator for %. */
+  gainBase?: number | null
   trades: OpenTradeForRisk[]
 }) {
   const symbols = useMemo(
@@ -80,6 +83,7 @@ export function AccountSummaryCard({
   const gain = gainOverride !== undefined
     ? gainOverride
     : accountEquity != null && startEquity != null ? accountEquity - startEquity - netDeposits : null
+  const gainPct = gain != null && gainBase != null && gainBase > 0 ? (gain / gainBase) * 100 : null
   const floor = accountEquity != null ? accountEquity - totalRisk : null
 
   return (
@@ -95,7 +99,7 @@ export function AccountSummaryCard({
         </p>
         {gain != null && (
           <p className={`mt-0.5 text-xs font-medium tabular-nums ${gain >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-            {fmtSigned(gain)}
+            {fmtSigned(gain)}{gainPct != null && ` (${gainPct >= 0 ? '+' : ''}${gainPct.toFixed(2)}%)`}
           </p>
         )}
         <p className="text-muted-foreground mt-0.5 text-xs">

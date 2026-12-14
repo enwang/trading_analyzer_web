@@ -306,10 +306,10 @@ export function OverviewContent({
         return d >= depStart && (end == null || d <= end)
       })
       .reduce((sum, r) => sum + r.amount, 0)
-    return endRow.total - baseRow.total - deposits
+    return { gain: endRow.total - baseRow.total - deposits, base: baseRow.total }
   }, [navData, cashDeposits, chartFrom, chartTo, startDate])
 
-  const pnlValue = windowGain ?? stats.netPnl
+  const pnlValue = windowGain?.gain ?? stats.netPnl
 
   const largestWinTrade = closedFiltered.length
     ? closedFiltered.reduce((best, t) => (best == null || (t.pnl ?? -Infinity) > (best.pnl ?? -Infinity) ? t : best), null as typeof closedFiltered[number] | null)
@@ -319,7 +319,7 @@ export function OverviewContent({
     : null
 
   const cards: CardConfig[] = [
-    { id: 'account-summary', type: 'account-summary', accountEquity: latestNav, startEquity, netDeposits, gain: windowGain, trades: openTradesForRisk },
+    { id: 'account-summary', type: 'account-summary', accountEquity: latestNav, startEquity, netDeposits, gain: windowGain?.gain ?? null, gainBase: windowGain?.base ?? null, trades: openTradesForRisk },
     { id: 'net-pnl', type: 'kpi', label: 'Net P&L', value: fmt(pnlValue), trend: pnlValue >= 0 ? 'up' : 'down' },
     { id: 'open-pnl', type: 'open-pnl', trades: openTrades },
     { id: 'open-risk', type: 'open-risk', trades: openTradesForRisk, accountEquity: latestNav },
