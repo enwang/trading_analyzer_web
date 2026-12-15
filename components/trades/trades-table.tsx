@@ -1424,7 +1424,7 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
               </div>
               <div className="mt-1 flex items-center justify-between gap-3 text-xs text-muted-foreground">
                 <span className="flex items-center gap-1">
-                  <LocalTime date={t.entryTime} dateOnly className="font-mono" />
+                  <LocalTime date={t.entryTime} className="font-mono" />
                   <span aria-hidden="true">→</span>
                   {v.isOpen ? (
                     <span>Open · {fmtHoldDuration(effectiveHoldTimeMin(t), t.holdDays)}</span>
@@ -1602,7 +1602,7 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
                     )
                   }
                   if (col === 'side') return <TableCell key={col} className="capitalize">{t.side ?? '—'}</TableCell>
-                  if (col === 'entryTime') return <TableCell key={col}><LocalTime date={t.entryTime} dateOnly className="font-mono text-xs text-muted-foreground" /></TableCell>
+                  if (col === 'entryTime') return <TableCell key={col}><LocalTime date={t.entryTime} className="font-mono text-xs text-muted-foreground" /></TableCell>
                   if (col === 'exitTime') return <TableCell key={col}><LocalTime date={t.exitTime} dateOnly className="font-mono text-xs text-muted-foreground" /></TableCell>
                   if (col === 'holdDays') return <TableCell key={col} className="text-right">{fmtHoldDuration(effectiveHoldTimeMin(t), t.holdDays)}</TableCell>
                   if (col === 'shares') return <TableCell key={col} className="text-right">{formatShares(displayShares(t))}</TableCell>

@@ -101,11 +101,11 @@ function getDefaultTimeframe(
   if (!entryTime) return '1D'
   const entryMs = Date.parse(entryTime)
   if (!Number.isFinite(entryMs)) return '1D'
-  // Partial fills on both sides need intraday resolution to see each
-  // add/trim, even when the position was held overnight.
+  // Partial executions with both buys and sells need intraday resolution
+  // to see each add/trim, even when the position was held overnight.
   const buyLegs = executionLegs?.filter((leg) => leg.action === 'BUY').length ?? 0
   const sellLegs = executionLegs?.filter((leg) => leg.action === 'SELL').length ?? 0
-  if (buyLegs > 1 && sellLegs > 1) return '5'
+  if (buyLegs > 0 && sellLegs > 0 && buyLegs + sellLegs > 2) return '5'
   // Held past the entry day (exit on a later market day, or an open trade
   // now on a later day) is a swing — default to the daily chart rather
   // than an intraday one, even if the hold was under 24 hours.
