@@ -206,7 +206,7 @@ export function TradeDetailTabs(props: Props) {
       const res = await fetch(`/api/trades/${tradeId}/risk`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stopLoss: initialStopLoss, currentStopLoss: n, rMultiple: initialRMultiple }),
+        body: JSON.stringify({ stopLoss: initialStopLoss, currentStopLoss: n, rMultiple: initialRMultiple, stopLossLocked: initialStopLoss != null, initialRiskAmount }),
       })
       if (!res.ok) { const j = await res.json().catch(() => ({})); setRiskError(j.error ?? 'Failed to save Current SL'); return }
       markTradesDataStale(); router.refresh()
