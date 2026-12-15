@@ -21,13 +21,15 @@ export function LocalTime({ date, className, dateOnly = false, timeOnly = false 
         month: '2-digit',
         day: '2-digit',
       })
-    : new Date(date).toLocaleString('en-US', {
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      })
+    : (() => {
+        const d = new Date(date)
+        const day = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+        const time = d.toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        })
+        return `${day} · ${time}`
+      })()
   return <span className={className}>{formatted}</span>
 }
