@@ -39,6 +39,7 @@ interface Props {
   notes: string
   source: string
   initialStopLoss: number | null
+  currentStopLoss?: number | null
   initialRMultiple: number | null
   initialRiskAmount: number | null
   initialMfe: number | null
@@ -133,7 +134,7 @@ export function TradeDetailTabs(props: Props) {
     tradeId, symbol, side, shares, entryTime, exitTime,
     entryPrice, exitPrice, pnl, pnlPct, holdTimeMin,
     needsReview, setupTag, notes, source,
-    initialStopLoss, initialRMultiple, initialRiskAmount,
+    initialStopLoss, currentStopLoss, initialRMultiple, initialRiskAmount,
     initialMfe, initialMae, executionLegs,
   } = props
   const router = useRouter()
@@ -175,6 +176,11 @@ export function TradeDetailTabs(props: Props) {
   const [stopLossInput, setStopLossInput] = useState(
     () => initialStopLoss?.toFixed(2) ?? ''
   )
+  // Current SL (open trades) inherits the initial stop until set on its own.
+  const [currentStopInput, setCurrentStopInput] = useState(
+    () => (currentStopLoss ?? initialStopLoss)?.toFixed(2) ?? ''
+  )
+  const currentStopTouchedRef = useRef(false)
   const [savedR, setSavedR] = useState<number | null>(initialRMultiple)
   const [riskError, setRiskError] = useState<string | null>(null)
   const [lastSavedKey, setLastSavedKey] = useState(
@@ -186,6 +192,26 @@ export function TradeDetailTabs(props: Props) {
     rMultiple: number | null
     initialRiskAmount: number | null
   } | null>(null)
+
+  useEffect(() => {
+    if (currentStopLoss == null && !currentStopTouchedRef.current) {
+      setCurrentStopInput(stopLossInput)
+    }
+  }, [stopLossInput, currentStopLoss])
+
+  async function saveCurrentStop(value: string) {
+    const n = value.trim() === '' ? null : Number(value)
+    if (n != null && (!Number.isFinite(n) || n <= 0)) return
+    try {
+      const res = await fetch(`/api/trades/${tradeId}/risk`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stopLoss: initialStopLoss, currentStopLoss: n, rMultiple: initialRMultiple }),
+      })
+      if (!res.ok) { const j = await res.json().catch(() => ({})); setRiskError(j.error ?? 'Failed to save Current SL'); return }
+      markTradesDataStale(); router.refresh()
+    } catch { setRiskError('Failed to save Current SL') }
+  }
 
   const parsedInitialRisk = useMemo(() => {
     const n = Number(initialRiskInput.trim())
@@ -484,6 +510,22 @@ export function TradeDetailTabs(props: Props) {
                   <div className="mt-1 flex items-center justify-between">
                     <span className="text-xs text-muted-foreground">Shares</span>
                     <span className="text-xs font-medium">{formatShares(riskShares == null ? null : Math.abs(riskShares))}</span>
+                  </div>
+                </div>
+              )}
+
+              {exitTime == null && (
+                <div className="border-t py-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-muted-foreground">Current SL</span>
+                    <Input
+                      type="number" step="0.01" value={currentStopInput}
+                      onChange={(e) => { currentStopTouchedRef.current = true; setCurrentStopInput(e.target.value) }}
+                      onBlur={(e) => void saveCurrentStop(e.currentTarget.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                      className="h-7 w-24 text-right text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                      placeholder="0.00" inputMode="decimal"
+                    />
                   </div>
                 </div>
               )}

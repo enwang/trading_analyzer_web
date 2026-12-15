@@ -1131,8 +1131,12 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
       ? initialRiskFromStopLoss(trade.side, trade.entryPrice, riskShares(trade), stopLoss)
       : null
     const currentDraft = currentStopLossDraftsRef.current[id] ?? ''
+    // Current SL inherits the initial stop until explicitly set on its own:
+    // editing Initial SL while current_stop_loss is still null must move
+    // Current SL with it (the draft is pre-filled with the inherited value,
+    // so an empty-draft check would never fire).
     const initializesCurrentStopLoss =
-      stopLoss != null && trade.currentStopLoss == null && currentDraft.trim() === ''
+      stopLoss != null && trade.currentStopLoss == null
     try {
       const response = await fetch(`/api/trades/${id}/risk`, {
         method: 'PATCH',
@@ -1665,7 +1669,13 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
                         <input
                           className="h-8 w-[92px] rounded-md border px-2 text-right text-xs"
                           value={stopLossDraftValue}
-                          onChange={(e) => setStopLossDrafts((prev) => ({ ...prev, [t.id]: e.target.value }))}
+                          onChange={(e) => {
+                            const v = e.target.value
+                            setStopLossDrafts((prev) => ({ ...prev, [t.id]: v }))
+                            if (t.currentStopLoss == null) {
+                              setCurrentStopLossDrafts((prev) => ({ ...prev, [t.id]: v }))
+                            }
+                          }}
                           onBlur={(e) => commitInitialStopLoss(t.id, e.currentTarget.value)}
                           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
                           placeholder="0.00"

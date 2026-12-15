@@ -221,6 +221,7 @@ export default async function TradeDetailsPage({
           notes={trade.notes}
           source={trade.source}
           initialStopLoss={trade.stopLoss}
+          currentStopLoss={trade.currentStopLoss}
           initialRMultiple={initialRMultiple}
           initialRiskAmount={trade.initialRiskAmount}
           initialMfe={trade.mfe}
