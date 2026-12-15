@@ -112,7 +112,9 @@ function getDefaultTimeframe(
   const exitMs = exitTime ? Date.parse(exitTime) : NaN
   const holdEndMs = Number.isFinite(exitMs) ? exitMs : Date.now()
   if (swingMarketDateKey(holdEndMs / 1000) !== swingMarketDateKey(entryMs / 1000)) return '1D'
-  return Date.now() - entryMs <= 55 * 86_400_000 ? '5' : '1D'
+  // Entry and exit on the same market day happened at different times —
+  // only the 5m chart shows both fills, however old the trade is.
+  return '5'
 }
 
 function intervalLabel(interval: string | null | undefined) {
