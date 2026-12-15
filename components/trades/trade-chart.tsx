@@ -93,10 +93,19 @@ const MARKET_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-function getDefaultTimeframe(entryTime: string | null, exitTime: string | null): Timeframe {
+function getDefaultTimeframe(
+  entryTime: string | null,
+  exitTime: string | null,
+  executionLegs?: ExecutionLeg[] | null,
+): Timeframe {
   if (!entryTime) return '1D'
   const entryMs = Date.parse(entryTime)
   if (!Number.isFinite(entryMs)) return '1D'
+  // Partial fills on both sides need intraday resolution to see each
+  // add/trim, even when the position was held overnight.
+  const buyLegs = executionLegs?.filter((leg) => leg.action === 'BUY').length ?? 0
+  const sellLegs = executionLegs?.filter((leg) => leg.action === 'SELL').length ?? 0
+  if (buyLegs > 1 && sellLegs > 1) return '5'
   // Held past the entry day (exit on a later market day, or an open trade
   // now on a later day) is a swing — default to the daily chart rather
   // than an intraday one, even if the hold was under 24 hours.
@@ -302,7 +311,7 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
   const arrowsOverlayRef = useRef<HTMLDivElement>(null)
   const indicatorAxisRef = useRef<HTMLDivElement>(null)
 
-  const [timeframe, setTimeframe] = useState<Timeframe>(() => getDefaultTimeframe(entryTime, exitTime))
+  const [timeframe, setTimeframe] = useState<Timeframe>(() => getDefaultTimeframe(entryTime, exitTime, executionLegs))
   const [style,     setStyle]     = useState<ChartStyle>('hollow')
   const [styleHydrated, setStyleHydrated] = useState(false)
   const [volumeOn,  setVolumeOn]  = useState(true)
@@ -349,8 +358,8 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
 
   // Sync default timeframe when trade changes
   useEffect(() => {
-    setTimeframe(getDefaultTimeframe(entryTime, exitTime))
-  }, [entryTime, exitTime])
+    setTimeframe(getDefaultTimeframe(entryTime, exitTime, executionLegs))
+  }, [entryTime, exitTime, executionLegs])
 
   // -------------------------------------------------------------------------
   // Effect 1 — fetch OHLCV data (only when symbol / timeframe / times change)
