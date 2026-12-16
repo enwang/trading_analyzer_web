@@ -316,18 +316,18 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
   const [timeframe, setTimeframe] = useState<Timeframe>(() => getDefaultTimeframe(entryTime, exitTime, executionLegs))
   const [style,     setStyle]     = useState<ChartStyle>('hollow')
   const [styleHydrated, setStyleHydrated] = useState(false)
-  const [volumeOn,  setVolumeOn]  = useState(true)
-  const [ema6On,    setEma6On]    = useState(true)
-  const [ema10On,   setEma10On]   = useState(true)
-  const [sma10On,   setSma10On]   = useState(true)
-  const [ema20On,   setEma20On]   = useState(true)
-  const [ema50On,   setEma50On]   = useState(true)
-  const [ma200On,   setMa200On]   = useState(true)
-  const [vwapOn,    setVwapOn]    = useState(true)
-  const [macdOn,    setMacdOn]    = useState(true)
-  const [rvolOn,    setRvolOn]    = useState(true)
-  const [volumeMa20On, setVolumeMa20On] = useState(true)
-  const [swingDataOn, setSwingDataOn] = useState(true)
+  const volumeOn = true
+  const ema6On = true
+  const ema10On = true
+  const sma10On = true
+  const ema20On = true
+  const ema50On = true
+  const ma200On = true
+  const vwapOn = true
+  const macdOn = true
+  const rvolOn = true
+  const volumeMa20On = true
+  const swingDataOn = true
   const [loading,   setLoading]   = useState(false)
   const [error,     setError]     = useState<string | null>(null)
   const [candles,   setCandles]   = useState<Candle[] | null>(null)
@@ -1394,161 +1394,6 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
               </SelectContent>
             </Select>
           </div>
-        </div>
-
-        {/* Indicator toggles */}
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-[#e6e9ef] px-3 py-1.5">
-          <Button
-            size="xs"
-            className={`h-7 text-[11px] ${
-              ema6On
-                ? 'border-[#f48fb1] bg-[#fff0f5] text-[#b05c79] hover:bg-[#ffe2ec]'
-                : 'text-[#b05c79]'
-            }`}
-            variant="outline"
-            onClick={() => setEma6On(v => !v)}
-          >
-            EMA 6
-          </Button>
-          <Button
-            size="xs"
-            className={`h-7 text-[11px] ${
-              ema10On
-                ? 'border-[#f23645] bg-[#fdecee] text-[#b71c2a] hover:bg-[#fbd9dc]'
-                : 'text-[#b71c2a]'
-            }`}
-            variant="outline"
-            onClick={() => setEma10On(v => !v)}
-          >
-            EMA 10
-          </Button>
-          <Button
-            size="xs"
-            className={`h-7 text-[11px] ${
-              sma10On
-                ? 'border-[#ff9999] bg-[#fff1f1] text-[#c85f5f] hover:bg-[#ffe2e2]'
-                : 'text-[#c85f5f]'
-            }`}
-            variant="outline"
-            onClick={() => setSma10On(v => !v)}
-          >
-            SMA 10
-          </Button>
-          <Button
-            size="xs"
-            className={`h-7 text-[11px] ${
-              ema20On
-                ? 'border-[#ff9800] bg-[#fff3e0] text-[#b86600] hover:bg-[#ffe5bd]'
-                : 'text-[#c45a00]'
-            }`}
-            variant="outline"
-            onClick={() => setEma20On(v => !v)}
-          >
-            EMA 20
-          </Button>
-          <Button
-            size="xs"
-            className={`h-7 text-[11px] ${
-              ema50On
-                ? 'border-[#2962ff] bg-[#edf1ff] text-[#1745c4] hover:bg-[#dce4ff]'
-                : 'text-[#0d4f9b]'
-            }`}
-            variant="outline"
-            onClick={() => setEma50On(v => !v)}
-          >
-            EMA 50
-          </Button>
-          <Button
-            size="xs"
-            className={`h-7 text-[11px] ${
-              ma200On
-                ? 'border-[#673ab7] bg-[#f2edfa] text-[#553098] hover:bg-[#e6dcf6]'
-                : 'text-[#553098]'
-            }`}
-            variant="outline"
-            onClick={() => setMa200On(v => !v)}
-          >
-            SMA 200
-          </Button>
-          <Button
-            size="xs"
-            className={`h-7 text-[11px] ${
-              swingDataOn
-                ? 'border-[#00897b] bg-[#e9f7f5] text-[#007268] hover:bg-[#d4efeb]'
-                : 'text-[#007268]'
-            }`}
-            variant="outline"
-            onClick={() => setSwingDataOn(value => !value)}
-          >
-            Swing Data
-          </Button>
-          {intradayIndicatorsAvailable && (
-            <Button
-              size="xs"
-              className={`h-7 text-[11px] ${
-                vwapOn
-                  ? 'border-[#787b86] bg-[#f4f4f5] text-[#5d606b] hover:bg-[#e7e8ea]'
-                  : 'text-[#5d606b]'
-              }`}
-              variant="outline"
-              onClick={() => setVwapOn(v => !v)}
-            >
-              VWAP
-            </Button>
-          )}
-          <Button
-            size="xs"
-            className={`h-7 text-[11px] ${
-              volumeOn
-                ? 'border-[#14b8a6] bg-[#f0fdfa] text-[#0f766e] hover:bg-[#ccfbf1]'
-                : 'text-[#0f766e]'
-            }`}
-            variant="outline"
-            onClick={() => setVolumeOn(v => !v)}
-          >
-            Dollar Vol
-          </Button>
-          <Button
-            size="xs"
-            className={`h-7 text-[11px] ${
-              volumeMa20On
-                ? 'border-[#f97316] bg-[#fff7ed] text-[#ea580c] hover:bg-[#ffedd5]'
-                : 'text-[#ea580c]'
-            }`}
-            variant="outline"
-            onClick={() => setVolumeMa20On(v => !v)}
-          >
-            DV MA20
-          </Button>
-          <Button
-            size="xs"
-            className={`h-7 text-[11px] ${
-              macdOn
-                ? 'border-[#3b82f6] bg-[#eff6ff] text-[#2563eb] hover:bg-[#dbeafe]'
-                : 'text-[#2563eb]'
-            }`}
-            variant="outline"
-            onClick={() => setMacdOn(v => !v)}
-          >
-            MACD
-          </Button>
-          {intradayIndicatorsAvailable && (
-            <Button
-              size="xs"
-              className={`h-7 text-[11px] ${
-                rvolOn
-                  ? 'border-[#16a34a] bg-[#f0fdf4] text-[#15803d] hover:bg-[#dcfce7]'
-                  : 'text-[#15803d]'
-              }`}
-              variant="outline"
-              onClick={() => setRvolOn(v => !v)}
-            >
-              RVOL 5D
-            </Button>
-          )}
-          {loading && (
-            <span className="ml-2 text-[11px] text-[#7b8291]">Loading…</span>
-          )}
         </div>
 
         {/* Chart area */}
