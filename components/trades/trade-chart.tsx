@@ -19,6 +19,7 @@ import {
   calculateIntradayRvol,
   calculateTradeChartLogicalRange,
   detectPriceBasisFactor,
+  getDefaultTradeChartTimeframe,
   macdPeriodsForTimeframe,
 } from '@/lib/market/chart-utils'
 
@@ -93,30 +94,6 @@ const MARKET_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-function getDefaultTimeframe(
-  entryTime: string | null,
-  exitTime: string | null,
-  executionLegs?: ExecutionLeg[] | null,
-): Timeframe {
-  if (!entryTime) return '1D'
-  const entryMs = Date.parse(entryTime)
-  if (!Number.isFinite(entryMs)) return '1D'
-  // Partial executions with both buys and sells need intraday resolution
-  // to see each add/trim, even when the position was held overnight.
-  const buyLegs = executionLegs?.filter((leg) => leg.action === 'BUY').length ?? 0
-  const sellLegs = executionLegs?.filter((leg) => leg.action === 'SELL').length ?? 0
-  if (buyLegs > 0 && sellLegs > 0 && buyLegs + sellLegs > 2) return '5'
-  // Held past the entry day (exit on a later market day, or an open trade
-  // now on a later day) is a swing — default to the daily chart rather
-  // than an intraday one, even if the hold was under 24 hours.
-  const exitMs = exitTime ? Date.parse(exitTime) : NaN
-  const holdEndMs = Number.isFinite(exitMs) ? exitMs : Date.now()
-  if (swingMarketDateKey(holdEndMs / 1000) !== swingMarketDateKey(entryMs / 1000)) return '1D'
-  // Entry and exit on the same market day happened at different times —
-  // only the 5m chart shows both fills, however old the trade is.
-  return '5'
-}
-
 function intervalLabel(interval: string | null | undefined) {
   if (!interval) return null
   if (interval === '60m') return '1h'
@@ -313,7 +290,7 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
   const arrowsOverlayRef = useRef<HTMLDivElement>(null)
   const indicatorAxisRef = useRef<HTMLDivElement>(null)
 
-  const [timeframe, setTimeframe] = useState<Timeframe>(() => getDefaultTimeframe(entryTime, exitTime, executionLegs))
+  const [timeframe, setTimeframe] = useState<Timeframe>(() => getDefaultTradeChartTimeframe(entryTime, exitTime, executionLegs))
   const [style,     setStyle]     = useState<ChartStyle>('hollow')
   const [styleHydrated, setStyleHydrated] = useState(false)
   const volumeOn = true
@@ -360,7 +337,7 @@ export function TradeChart({ symbol, entryTime, exitTime, side, entryPrice, exit
 
   // Sync default timeframe when trade changes
   useEffect(() => {
-    setTimeframe(getDefaultTimeframe(entryTime, exitTime, executionLegs))
+    setTimeframe(getDefaultTradeChartTimeframe(entryTime, exitTime, executionLegs))
   }, [entryTime, exitTime, executionLegs])
 
   // -------------------------------------------------------------------------

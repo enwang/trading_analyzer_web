@@ -3,6 +3,7 @@ import {
   deduplicateDailyCandles,
   calculateIntradayRvol,
   calculateTradeChartLogicalRange,
+  getDefaultTradeChartTimeframe,
   macdPeriodsForTimeframe,
   nextUtcDayStartSec,
   synthesizeDailyCandle,
@@ -33,6 +34,36 @@ function fail(message) {
   assert(
     daily.fast === 12 && daily.slow === 26 && daily.signal === 9,
     'expected daily MACD 12/26/9',
+  )
+}
+
+// ── Test: default timeframe is 5m only when all executions are same-day ──
+
+{
+  const sameDayLegs = [
+    { time: '2026-12-18T14:33:00Z' },
+    { time: '2026-12-18T15:24:00Z' },
+    { time: '2026-12-18T17:51:00Z' },
+    { time: '2026-12-18T21:13:00Z' },
+  ]
+  assert(
+    getDefaultTradeChartTimeframe(sameDayLegs[0].time, null, sameDayLegs, Date.parse('2026-12-18T22:00:00Z')) === '5',
+    'expected same-day partial executions to default to 5m',
+  )
+
+  const multiDayLegs = [
+    { time: '2026-12-17T14:33:00Z' },
+    { time: '2026-12-17T15:24:00Z' },
+    { time: '2026-12-18T17:51:00Z' },
+  ]
+  assert(
+    getDefaultTradeChartTimeframe(multiDayLegs[0].time, multiDayLegs[2].time, multiDayLegs) === '1D',
+    'expected multi-day partial executions to default to 1D',
+  )
+
+  assert(
+    getDefaultTradeChartTimeframe('2026-12-17T14:33:00Z', null, [multiDayLegs[0]], Date.parse('2026-12-18T22:00:00Z')) === '1D',
+    'expected an open trade entered on an earlier day to default to 1D',
   )
 }
 

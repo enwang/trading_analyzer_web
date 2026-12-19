@@ -108,6 +108,40 @@ export interface MacdPeriods {
   signal: number
 }
 
+export type DefaultTradeChartTimeframe = '5' | '1D'
+
+/**
+ * Wilson's default: 5-minute only when every execution happened on the
+ * same market day. Any execution on another day defaults to daily. An
+ * open trade entered on an earlier day is also daily, even if it has only
+ * one execution so far.
+ */
+export function getDefaultTradeChartTimeframe(
+  entryTime: string | null,
+  exitTime: string | null,
+  executionLegs?: Array<{ time: string }> | null,
+  nowMs = Date.now(),
+): DefaultTradeChartTimeframe {
+  if (!entryTime) return '1D'
+  const entryMs = Date.parse(entryTime)
+  if (!Number.isFinite(entryMs)) return '1D'
+
+  const entryDate = dateKeyInMarketTimeZone(entryMs)
+  const executionTimes = executionLegs?.length
+    ? executionLegs.map((leg) => Date.parse(leg.time))
+    : [entryMs, ...(exitTime ? [Date.parse(exitTime)] : [])]
+
+  if (executionTimes.some((ms) => !Number.isFinite(ms) || dateKeyInMarketTimeZone(ms) !== entryDate)) {
+    return '1D'
+  }
+
+  const exitMs = exitTime ? Date.parse(exitTime) : NaN
+  const holdEndMs = Number.isFinite(exitMs) ? exitMs : nowMs
+  if (dateKeyInMarketTimeZone(holdEndMs) !== entryDate) return '1D'
+
+  return '5'
+}
+
 export function macdPeriodsForTimeframe(timeframe: string): MacdPeriods {
   return timeframe === '5' || timeframe === '60'
     ? { fast: 6, slow: 20, signal: 9 }
