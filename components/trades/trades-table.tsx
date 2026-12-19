@@ -34,7 +34,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { consumeTradesDataStale, riskSharesForTrade } from '@/lib/trades'
+import {
+  consumeTradesDataStale,
+  markTradesDataStale,
+  reconcileRefreshedDrafts,
+  riskSharesForTrade,
+} from '@/lib/trades'
 import { formatShares } from '@/lib/format'
 import {
   initialRiskFromStopLoss,
@@ -478,6 +483,30 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
       return changed ? next : prev
     })
   }, [trades])
+
+  // Same for journal drafts (setup/notes/initial risk): returning from
+  // another tab can restore this page from the router cache with pre-save
+  // notes, then router.refresh() delivers the saved notes as new props.
+  // Adopt them for clean rows; never overwrite an unsaved edit.
+  useEffect(() => {
+    setDrafts((prev) => {
+      const reconciled = reconcileRefreshedDrafts(
+        prev,
+        savedRef.current,
+        initialDrafts,
+        (a, b) => a.setupTag === b.setupTag && a.notes === b.notes && a.initialRisk === b.initialRisk,
+      )
+      savedRef.current = reconciled.saved
+      const changed = Object.entries(reconciled.drafts).some(([id, draft]) => {
+        const previous = prev[id]
+        return !previous
+          || previous.setupTag !== draft.setupTag
+          || previous.notes !== draft.notes
+          || previous.initialRisk !== draft.initialRisk
+      })
+      return changed ? reconciled.drafts : prev
+    })
+  }, [initialDrafts])
 
   const tradeById = useMemo(() => new Map(trades.map((t) => [t.id, t])), [trades])
   const currentListUrl = useMemo(
@@ -1012,6 +1041,7 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
     if (!window.confirm('Delete this trade? This cannot be undone.')) return
     const res = await fetch(`/api/trades/${id}`, { method: 'DELETE' })
     if (res.ok) {
+      markTradesDataStale()
       setDeletedIds((prev) => new Set([...prev, id]))
     } else {
       const body = await res.json().catch(() => ({}))
@@ -1116,6 +1146,10 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
 
       saveStoredInitialRisk(id, draft.initialRisk)
       savedRef.current[id] = draft
+      // The router cache still holds the pre-save trades page; flag it so
+      // leaving to another tab and coming back refetches instead of
+      // restoring stale notes.
+      markTradesDataStale()
     } catch {
       setError('Failed to save trade values')
     }
@@ -1156,6 +1190,7 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
         setStopLossDrafts((prev) => ({ ...prev, [id]: previousValue }))
         return
       }
+      markTradesDataStale()
       if (initializesCurrentStopLoss && stopLoss != null) {
         const nextValue = stopLoss.toFixed(2)
         savedCurrentStopLossRef.current[id] = nextValue
@@ -1190,6 +1225,8 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
         const previousValue = (trade.currentStopLoss ?? trade.stopLoss)?.toFixed(2) ?? ''
         savedCurrentStopLossRef.current[id] = previousValue
         setCurrentStopLossDrafts((prev) => ({ ...prev, [id]: previousValue }))
+      } else {
+        markTradesDataStale()
       }
     } catch {
       setError('Failed to save Current SL')

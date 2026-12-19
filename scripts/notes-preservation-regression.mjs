@@ -10,6 +10,8 @@
  * guard the sync-side preservation so a normal sync never strips the data.
  */
 
+import { reconcileRefreshedDrafts } from '../lib/trades.ts'
+
 function fail(message) {
   console.error(`notes-preservation-regression: FAIL — ${message}`)
   process.exit(1)
@@ -408,6 +410,29 @@ function fresh(overrides = {}) {
   preserveManualFields(rows, existing)
   if (rows[0].stop_loss !== 95) fail(`legacy close did not inherit initial stop_loss, got ${rows[0].stop_loss}`)
   if (rows[0].current_stop_loss != null) fail(`legacy close inherited current_stop_loss ${rows[0].current_stop_loss}`)
+}
+
+// ---------------------------------------------------------------------------
+// 17. Returning to Trades adopts refreshed notes without clobbering edits.
+// ---------------------------------------------------------------------------
+{
+  const equal = (a, b) => a.notes === b.notes
+  const clean = reconcileRefreshedDrafts(
+    { t1: { notes: '' } },
+    { t1: { notes: '' } },
+    { t1: { notes: 'saved note' } },
+    equal,
+  )
+  if (clean.drafts.t1.notes !== 'saved note') fail('clean draft did not adopt refreshed notes')
+  if (clean.saved.t1.notes !== 'saved note') fail('saved baseline did not adopt refreshed notes')
+
+  const dirty = reconcileRefreshedDrafts(
+    { t1: { notes: 'unsaved edit' } },
+    { t1: { notes: '' } },
+    { t1: { notes: 'saved note' } },
+    equal,
+  )
+  if (dirty.drafts.t1.notes !== 'unsaved edit') fail('dirty draft was overwritten by refreshed notes')
 }
 
 console.log('notes-preservation-regression: PASS')

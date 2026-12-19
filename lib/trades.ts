@@ -276,6 +276,41 @@ export function pickTradeMetadata(group: Trade[], fallback: Trade) {
   }
 }
 
+/**
+ * Reconcile editable table drafts with freshly fetched server values.
+ * Clean drafts adopt the refreshed value; a draft the user has edited but
+ * not yet saved (different from its last saved value) is never overwritten.
+ */
+export function reconcileRefreshedDrafts<T>(
+  previousDrafts: Record<string, T>,
+  savedDrafts: Record<string, T>,
+  refreshedDrafts: Record<string, T>,
+  isEqual: (a: T, b: T) => boolean,
+): { drafts: Record<string, T>; saved: Record<string, T> } {
+  const drafts: Record<string, T> = {}
+  const saved: Record<string, T> = { ...savedDrafts }
+
+  for (const [id, refreshed] of Object.entries(refreshedDrafts)) {
+    const previous = previousDrafts[id]
+    const lastSaved = savedDrafts[id]
+    const isDirty = previous !== undefined && lastSaved !== undefined && !isEqual(previous, lastSaved)
+    if (isDirty) {
+      drafts[id] = previous
+    } else {
+      drafts[id] = refreshed
+      saved[id] = refreshed
+    }
+  }
+
+  // Keep drafts for rows absent from this refresh (e.g. a filtered fetch)
+  // rather than dropping an in-progress edit.
+  for (const [id, previous] of Object.entries(previousDrafts)) {
+    if (!(id in drafts)) drafts[id] = previous
+  }
+
+  return { drafts, saved }
+}
+
 const TRADES_DATA_STALE_KEY = 'trades-data-stale'
 
 /** Flag that trade data changed elsewhere (e.g. a save on the detail page)
