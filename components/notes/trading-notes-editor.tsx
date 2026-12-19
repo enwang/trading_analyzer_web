@@ -13,6 +13,7 @@ import {
   Heading3,
   Italic,
   List,
+  Link2,
   ListOrdered,
   LogIn,
   LogOut,
@@ -28,6 +29,13 @@ import {
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { TradingNotes } from '@/lib/trading-notes'
+import {
+  hrefForUrl,
+  linkifyBareUrlsInHtml,
+  parseTradeIdFromUrl,
+  shortUrlLabel,
+  splitTextByUrls,
+} from '@/lib/trading-notes-links'
 
 type NotesKey = keyof TradingNotes
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
@@ -63,7 +71,7 @@ function escapeHtml(value: string) {
 
 function editorContent(value: string) {
   if (!value) return ''
-  if (/<(?:p|h[1-6]|ul|ol|li|blockquote|pre|hr|br)\b/i.test(value)) return value
+  if (/<(?:p|h[1-6]|ul|ol|li|blockquote|pre|hr|br|a)\b/i.test(value)) return linkifyBareUrlsInHtml(value)
 
   const content: string[] = []
   let listType: 'ul' | 'ol' | null = null
@@ -104,7 +112,78 @@ function editorContent(value: string) {
   }
 
   closeList()
-  return content.join('')
+  return linkifyBareUrlsInHtml(content.join(''))
+}
+
+function tradeLabel(symbol: string, entryTime: string | null) {
+  if (!entryTime) return `${symbol} trade ↗`
+  const when = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(entryTime))
+  return `${symbol} · ${when} ↗`
+}
+
+async function fetchTradeLabel(tradeId: string): Promise<string | null> {
+  try {
+    const response = await fetch(`/api/trades/${tradeId}`)
+    if (!response.ok) return null
+    const trade = await response.json()
+    return trade.symbol ? tradeLabel(trade.symbol, trade.entryTime ?? null) : null
+  } catch {
+    return null
+  }
+}
+
+function replaceTradeLinkLabels(editor: Editor, labels: Map<string, string>) {
+  const replacements: Array<{ from: number; to: number; label: string; href: string }> = []
+  editor.state.doc.descendants((node, pos) => {
+    if (!node.isText || !node.text) return
+    const link = node.marks.find((mark) => mark.type.name === 'link')
+    const href = typeof link?.attrs.href === 'string' ? link.attrs.href : null
+    if (!href) return
+    const tradeId = parseTradeIdFromUrl(href)
+    const label = tradeId ? labels.get(tradeId) : null
+    if (label && node.text !== label) {
+      replacements.push({ from: pos, to: pos + node.nodeSize, label, href })
+    }
+  })
+  if (!replacements.length) return
+
+  const { state, view } = editor
+  const linkType = state.schema.marks.link
+  let transaction = state.tr
+  for (const replacement of replacements.reverse()) {
+    const mark = linkType.create({ href: replacement.href })
+    transaction = transaction.replaceWith(
+      replacement.from,
+      replacement.to,
+      state.schema.text(replacement.label, [mark]),
+    )
+  }
+  view.dispatch(transaction)
+}
+
+async function upgradeTradeLinkLabels(editor: Editor) {
+  const tradeIds = new Set<string>()
+  editor.state.doc.descendants((node) => {
+    if (!node.isText) return
+    const link = node.marks.find((mark) => mark.type.name === 'link')
+    const href = typeof link?.attrs.href === 'string' ? link.attrs.href : null
+    const tradeId = href ? parseTradeIdFromUrl(href) : null
+    if (tradeId && (node.text === 'Trade ↗' || node.text?.startsWith('http'))) tradeIds.add(tradeId)
+  })
+  if (!tradeIds.size) return
+  const labels = new Map<string, string>()
+  await Promise.all([...tradeIds].map(async (tradeId) => {
+    const label = await fetchTradeLabel(tradeId)
+    if (label) labels.set(tradeId, label)
+  }))
+  if (labels.size && !editor.isDestroyed) replaceTradeLinkLabels(editor, labels)
 }
 
 function ToolbarButton({
@@ -165,6 +244,34 @@ function NotesToolbar({ editor }: { editor: Editor }) {
         <Code2 className="size-4" />
       </ToolbarButton>
 
+      <ToolbarButton
+        label="Add link"
+        active={editor.isActive('link')}
+        onClick={() => {
+          const previous = editor.getAttributes('link').href as string | undefined
+          const url = window.prompt('Link URL', previous ?? '')
+          if (url === null) return
+          if (!url.trim()) {
+            editor.chain().focus().unsetLink().run()
+            return
+          }
+          const href = hrefForUrl(url.trim())
+          const { from, to } = editor.state.selection
+          if (from === to) {
+            editor.chain().focus().insertContent({
+              type: 'text',
+              text: shortUrlLabel(url.trim()),
+              marks: [{ type: 'link', attrs: { href } }],
+            }).run()
+          } else {
+            editor.chain().focus().setLink({ href }).run()
+          }
+          void upgradeTradeLinkLabels(editor)
+        }}
+      >
+        <Link2 className="size-4" />
+      </ToolbarButton>
+
       <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
 
       <ToolbarButton label="Heading 1" active={editor.isActive('heading', { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}>
@@ -215,16 +322,58 @@ function RichNotesEditor({
   onChange: (value: string) => void
   onBlur: () => void
 }) {
+  const editorRef = useRef<Editor | null>(null)
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
       StarterKit.configure({
         bulletList: { keepMarks: true },
         orderedList: { keepMarks: true },
+        link: {
+          autolink: true,
+          linkOnPaste: true,
+          openOnClick: false,
+          HTMLAttributes: { rel: 'noopener noreferrer' },
+        },
       }),
     ],
     content: editorContent(value),
     editorProps: {
+      handleClick: (_view, _pos, event) => {
+        const anchor = (event.target as HTMLElement).closest('a')
+        const href = anchor?.getAttribute('href')
+        if (!href) return false
+        event.preventDefault()
+        if (href.startsWith('/') || href.startsWith(window.location.origin)) {
+          window.location.assign(href)
+        } else {
+          window.open(href, '_blank', 'noopener,noreferrer')
+        }
+        return true
+      },
+      handlePaste: (_view, event) => {
+        const currentEditor = editorRef.current
+        const text = event.clipboardData?.getData('text/plain') ?? ''
+        const html = event.clipboardData?.getData('text/html') ?? ''
+        if (!currentEditor || !text || /<a\b/i.test(html)) return false
+        const segments = splitTextByUrls(text)
+        if (!segments.some((segment) => segment.href)) return false
+
+        event.preventDefault()
+        const { from, to } = currentEditor.state.selection
+        const onlyUrl = segments.length === 1 && segments[0].href
+        if (onlyUrl && from !== to) {
+          currentEditor.chain().focus().setLink({ href: segments[0].href! }).run()
+        } else {
+          currentEditor.chain().focus().insertContent(segments.map((segment) => ({
+            type: 'text',
+            text: segment.text,
+            ...(segment.href ? { marks: [{ type: 'link', attrs: { href: segment.href } }] } : {}),
+          }))).run()
+        }
+        void upgradeTradeLinkLabels(currentEditor)
+        return true
+      },
       attributes: {
         'aria-label': label,
         class: 'trading-notes-editor min-h-[calc(100vh-16rem)] px-4 py-3 text-sm leading-6 outline-none',
@@ -233,6 +382,11 @@ function RichNotesEditor({
     onUpdate: ({ editor: currentEditor }) => onChange(currentEditor.getHTML()),
     onBlur,
   })
+
+  useEffect(() => {
+    editorRef.current = editor
+    if (editor) void upgradeTradeLinkLabels(editor)
+  }, [editor])
 
   useEffect(() => {
     if (!editor) return

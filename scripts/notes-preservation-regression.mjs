@@ -11,6 +11,7 @@
  */
 
 import { reconcileRefreshedDrafts } from '../lib/trades.ts'
+import { linkifyBareUrlsInHtml, splitTextByUrls } from '../lib/trading-notes-links.ts'
 
 function fail(message) {
   console.error(`notes-preservation-regression: FAIL — ${message}`)
@@ -433,6 +434,27 @@ function fresh(overrides = {}) {
     equal,
   )
   if (dirty.drafts.t1.notes !== 'unsaved edit') fail('dirty draft was overwritten by refreshed notes')
+}
+
+// ---------------------------------------------------------------------------
+// 18. Bare trade URLs in notes become short clickable links.
+// ---------------------------------------------------------------------------
+{
+  const id = '944fd1bb-3b6a-4c78-bc1e-74844a3b6c0a'
+  const html = linkifyBareUrlsInHtml(
+    `<p>example https://trading-analyzer-web.vercel.app/trades/${id} and ` +
+    `<a href="https://example.com/a-very-long-path">keep me</a></p>`,
+  )
+  if (!html.includes(`<a href="/trades/${id}" data-trade-link="${id}">Trade ↗</a>`)) {
+    fail(`trade URL was not shortened/linkified: ${html}`)
+  }
+  if (!html.includes('>keep me</a>')) fail('existing anchor text was changed')
+
+  const segments = splitTextByUrls(`see https://trading-analyzer-web.vercel.app/trades/${id}.`)
+  if (segments[1]?.text !== 'Trade ↗' || segments[1]?.href !== `/trades/${id}`) {
+    fail('pasted trade URL did not become a short link segment')
+  }
+  if (segments[2]?.text !== '.') fail('trailing punctuation was swallowed by pasted URL')
 }
 
 console.log('notes-preservation-regression: PASS')
