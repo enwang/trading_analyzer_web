@@ -55,6 +55,11 @@ function fmtMoney(n: number | null) {
   return `${n < 0 ? '-' : ''}$${abs.toFixed(2)}`
 }
 
+function fmtMoneyGrouped(n: number | null) {
+  if (n == null) return '—'
+  return `$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
 function fmtPct(n: number | null) {
   if (n == null) return '—'
   return `${(n * 100).toFixed(2)}%`
@@ -424,6 +429,13 @@ export function TradeDetailTabs(props: Props) {
       ? mfe / riskAmountForR
       : null
 
+  // Entry market value: initial (opening) shares × entry price, always
+  // positive for both long and short.
+  const entryMarketValue =
+    riskShares != null && entryPrice != null
+      ? Math.abs(riskShares) * entryPrice
+      : null
+
   const mergedLegs = mergeExecutionLegs(executionLegs)
 
   // ── render ────────────────────────────────────────────────────────────────
@@ -513,6 +525,13 @@ export function TradeDetailTabs(props: Props) {
                   </div>
                 </div>
               )}
+
+              <div className="border-t py-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-muted-foreground">Market Value</span>
+                  <span className="text-xs font-medium">{fmtMoneyGrouped(entryMarketValue)}</span>
+                </div>
+              </div>
 
               {exitTime == null && (
                 <div className="border-t py-2">
