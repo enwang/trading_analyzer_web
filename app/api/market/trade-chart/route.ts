@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import {
+  dailyRebuildCandidateDateKeys,
   dateKeyInMarketTimeZone,
   deduplicateDailyCandles,
   nextUtcDayStartSec,
@@ -166,6 +167,71 @@ async function fetchIntradayDailyCandle(symbol: string, dateKey: string): Promis
   }
 }
 
+interface ParsedYahooCandles {
+  candles: Candle[]
+  /** Market date keys dropped because Yahoo returned a null OHLC field. */
+  droppedDateKeys: string[]
+}
+
+function parseYahooCandles(payload: YahooChartResponse): ParsedYahooCandles {
+  const result = payload.chart?.result?.[0]
+  const timestamps = result?.timestamp ?? []
+  const quote = result?.indicators?.quote?.[0]
+  const opens = quote?.open ?? []
+  const highs = quote?.high ?? []
+  const lows = quote?.low ?? []
+  const closes = quote?.close ?? []
+  const volumes = quote?.volume ?? []
+
+  const candles: Candle[] = []
+  const droppedDateKeys: string[] = []
+  timestamps.forEach((time, index) => {
+    const open = opens[index]; const high = highs[index]
+    const low = lows[index]; const close = closes[index]
+    if ([open, high, low, close].some((value) => value == null || !Number.isFinite(value))) {
+      droppedDateKeys.push(dateKeyInMarketTimeZone(time * 1000))
+      return
+    }
+    candles.push({ time, open: open!, high: high!, low: low!, close: close!, volume: volumes[index] ?? null })
+  })
+  return { candles, droppedDateKeys }
+}
+
+/**
+ * Yahoo's daily dataset lags after the close: the latest completed session
+ * often arrives with close=null (dropped by the parser) or not at all.
+ * Rebuild those dates — plus entry/exit/today — from 5m bars so the chart
+ * never silently ends a session early.
+ */
+async function rebuildMissingDailyCandles(
+  symbol: string,
+  candles: Candle[],
+  droppedDateKeys: string[],
+  period2Sec: number,
+  requiredDateKeys: Array<string | null | undefined> = [],
+): Promise<Candle[]> {
+  const nowMs = Date.now()
+  const candidateDateKeys = dailyRebuildCandidateDateKeys({
+    requiredDateKeys,
+    latestDateKey: dateKeyInMarketTimeZone(nowMs),
+    lastDateKey: candles.length > 0
+      ? dateKeyInMarketTimeZone(candles[candles.length - 1].time * 1000)
+      : null,
+    droppedDateKeys,
+    maxDateKey: dateKeyInMarketTimeZone(period2Sec * 1000),
+    earliestDateKey: dateKeyInMarketTimeZone(nowMs - 55 * 86_400_000),
+  })
+
+  let result = candles
+  for (const dateKey of candidateDateKeys) {
+    const rebuilt = await fetchIntradayDailyCandle(symbol, dateKey)
+    if (rebuilt) {
+      result = deduplicateDailyCandles([...result, rebuilt])
+    }
+  }
+  return result
+}
+
 async function fetchDailyContext(symbol: string, period1: number, period2: number): Promise<Candle[]> {
   const dailyLookbackSec = 400 * 86400
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&period1=${period1 - dailyLookbackSec}&period2=${period2}&includePrePost=false`
@@ -175,23 +241,13 @@ async function fetchDailyContext(symbol: string, period1: number, period2: numbe
     if (!response.ok) return []
 
     const payload = (await response.json()) as YahooChartResponse
-    const result = payload.chart?.result?.[0]
-    const timestamps = result?.timestamp ?? []
-    const quote = result?.indicators?.quote?.[0]
-    const opens = quote?.open ?? []
-    const highs = quote?.high ?? []
-    const lows = quote?.low ?? []
-    const closes = quote?.close ?? []
-    const volumes = quote?.volume ?? []
-
-    return deduplicateDailyCandles(timestamps
-      .map((time, index) => {
-        const open = opens[index]; const high = highs[index]
-        const low = lows[index]; const close = closes[index]
-        if ([open, high, low, close].some((value) => value == null || !Number.isFinite(value))) return null
-        return { time, open: open!, high: high!, low: low!, close: close!, volume: volumes[index] ?? null }
-      })
-      .filter((candle): candle is Candle => candle != null))
+    const { candles, droppedDateKeys } = parseYahooCandles(payload)
+    return rebuildMissingDailyCandles(
+      symbol,
+      deduplicateDailyCandles(candles),
+      droppedDateKeys,
+      period2,
+    )
   } catch {
     return []
   }
@@ -375,63 +431,30 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Market data source error' }, { status: 502 })
     }
 
-    const payload    = (await response.json()) as YahooChartResponse
-    const result     = payload.chart?.result?.[0]
-    const timestamps = result?.timestamp ?? []
-    const quote      = result?.indicators?.quote?.[0]
+    const payload = (await response.json()) as YahooChartResponse
+    const parsed = parseYahooCandles(payload)
+    candles = parsed.candles
 
-    if (timestamps.length === 0) {
+    if (candles.length === 0 && parsed.droppedDateKeys.length === 0) {
       return NextResponse.json({ error: 'No chart candles available' }, { status: 404 })
     }
 
-    const opens   = quote?.open   ?? []
-    const highs   = quote?.high   ?? []
-    const lows    = quote?.low    ?? []
-    const closes  = quote?.close  ?? []
-    const volumes = quote?.volume ?? []
-
-    candles = timestamps
-    .map((tsSec, i) => {
-      const open  = opens[i];  const high = highs[i]
-      const low   = lows[i];   const close = closes[i]
-      if ([open, high, low, close].some((v) => v == null || !Number.isFinite(v))) return null
-      return { time: tsSec, open: open!, high: high!, low: low!, close: close!, volume: volumes[i] ?? null }
-    })
-    .filter((c): c is NonNullable<typeof c> => c != null)
-
-  // Yahoo Finance sometimes returns two entries for the same calendar day on 1D charts
-  // (e.g. one at midnight UTC and one at market open). Deduplicate by date.
-  if (interval === '1d') {
-    candles = deduplicateDailyCandles(candles)
-  }
-
-  if (interval === '1d') {
-    const latestDateKey = dateKeyInMarketTimeZone(Date.now())
-    const entryDateKey = dateKeyInMarketTimeZone(entryMs)
-    const exitDateKey = exitTime ? dateKeyInMarketTimeZone(exitMs) : null
-    const lastDateKey = candles.length > 0
-      ? dateKeyInMarketTimeZone(candles[candles.length - 1].time * 1000)
-      : null
-    const candidateDateKeys = Array.from(new Set([
-      entryDateKey,
-      exitDateKey ?? latestDateKey,
-    ]))
-      .filter((dateKey) => (
-        !lastDateKey
-        || dateKey > lastDateKey
-        // Yahoo may omit or return only a partial daily candle before its
-        // end-of-day dataset is finalized. Rebuild today's candle from 5m data.
-        || dateKey === latestDateKey
-      ))
-      .sort()
-
-    for (const dateKey of candidateDateKeys) {
-      const currentDailyCandle = await fetchIntradayDailyCandle(symbol, dateKey)
-      if (currentDailyCandle) {
-        candles = deduplicateDailyCandles([...candles, currentDailyCandle])
-      }
+    // Yahoo Finance sometimes returns two entries for the same calendar day on 1D charts
+    // (e.g. one at midnight UTC and one at market open). Deduplicate by date, then
+    // rebuild any session Yahoo's lagging daily dataset dropped (null close) or
+    // omitted — including the latest completed session, not just entry/exit/today.
+    if (interval === '1d') {
+      candles = await rebuildMissingDailyCandles(
+        symbol,
+        deduplicateDailyCandles(candles),
+        parsed.droppedDateKeys,
+        period2,
+        [
+          dateKeyInMarketTimeZone(entryMs),
+          exitTime ? dateKeyInMarketTimeZone(exitMs) : null,
+        ],
+      )
     }
-  }
 
   // Repair corrupt volume values (Yahoo sometimes returns placeholder values like 745).
   // Re-fetches the affected days at 1h resolution and sums hourly volumes.

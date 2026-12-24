@@ -319,6 +319,72 @@ export function deduplicateDailyCandles(candles: Candle[]): Candle[] {
   return Array.from(byDate.values()).sort((a, b) => a.time - b.time)
 }
 
+function addDaysToDateKey(dateKey: string, days: number): string {
+  const ms = Date.parse(`${dateKey}T00:00:00Z`) + days * 86_400_000
+  return new Date(ms).toISOString().slice(0, 10)
+}
+
+export interface DailyRebuildCandidateInput {
+  /** Market date keys that must have a candle (entry / exit). */
+  requiredDateKeys: Array<string | null | undefined>
+  /** Today's market date key. */
+  latestDateKey: string
+  /** Last date key present in the daily series, if any. */
+  lastDateKey: string | null
+  /** Date keys Yahoo returned with a null OHLC field (dropped upstream). */
+  droppedDateKeys?: string[]
+  /** Do not rebuild past the chart's requested end date. */
+  maxDateKey: string
+  /** 5m data only reaches back ~60 days; older rebuilds cannot succeed. */
+  earliestDateKey: string
+}
+
+/**
+ * Which daily candles to rebuild from 5m data.
+ *
+ * Yahoo's daily dataset regularly lags: the most recent completed session
+ * comes back with close=null (or is omitted entirely) for hours after the
+ * close, so the upstream null-filter drops that candle. Rebuilding only the
+ * entry/exit/today dates misses it the next morning — a trade that exited
+ * two days ago then shows no candle for yesterday. Cover every dropped date
+ * and every calendar date after the last present candle up to the earlier of
+ * today and the chart's requested end (weekends/holidays simply synthesize
+ * to null). Capped so a delisted symbol cannot fan out into many fetches.
+ */
+export function dailyRebuildCandidateDateKeys(input: DailyRebuildCandidateInput): string[] {
+  const { latestDateKey, lastDateKey, maxDateKey, earliestDateKey } = input
+  const dropped = new Set(input.droppedDateKeys ?? [])
+  const endDateKey = latestDateKey < maxDateKey ? latestDateKey : maxDateKey
+  const candidates = new Set<string>()
+
+  for (const dateKey of input.requiredDateKeys) {
+    if (dateKey) candidates.add(dateKey)
+  }
+  candidates.add(latestDateKey)
+  for (const dateKey of dropped) candidates.add(dateKey)
+  if (lastDateKey) {
+    for (let i = 1; i <= 10; i++) {
+      const dateKey = addDaysToDateKey(lastDateKey, i)
+      if (dateKey > endDateKey) break
+      candidates.add(dateKey)
+    }
+  }
+
+  return Array.from(candidates)
+    .filter((dateKey) => (
+      dateKey <= endDateKey
+      && dateKey >= earliestDateKey
+      && (
+        !lastDateKey
+        || dateKey > lastDateKey
+        || dateKey === latestDateKey
+        || dropped.has(dateKey)
+      )
+    ))
+    .sort()
+    .slice(-14)
+}
+
 /**
  * Detect candles with corrupt volume (Yahoo Finance sometimes returns placeholder
  * values like 745). A candle is corrupt if its volume is < 1% of the local median

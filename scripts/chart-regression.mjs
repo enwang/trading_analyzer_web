@@ -1,4 +1,5 @@
 import {
+  dailyRebuildCandidateDateKeys,
   dateKeyInMarketTimeZone,
   deduplicateDailyCandles,
   calculateIntradayRvol,
@@ -279,6 +280,69 @@ function makeCandle(isoDate, offsetSec = 0, close = 100) {
     '2026-09-25',
   )
   assert(sameDayDates.length === 1, 'expected same-day entry and exit to share one Swing Data date')
+}
+
+// ── Test: latest completed session dropped by Yahoo (null close) rebuilds ──
+// Regression: SPCX trade exited 2026-12-22, viewed 2026-12-24 00:14 ET.
+// Yahoo returned the 12-23 daily bar with close=null, the parser dropped it,
+// and rebuild candidates were only entry/exit/today — so 12-23 never rebuilt
+// and the daily chart ended at 12-22.
+
+{
+  const result = dailyRebuildCandidateDateKeys({
+    requiredDateKeys: ['2026-12-22', '2026-12-22'],
+    latestDateKey: '2026-12-24',
+    lastDateKey: '2026-12-22',
+    droppedDateKeys: ['2026-12-23'],
+    maxDateKey: '2026-12-27',
+    earliestDateKey: '2026-10-30',
+  })
+  assert(
+    result.join(',') === '2026-12-23,2026-12-24',
+    `expected dropped 12-23 and today to rebuild, got ${result.join(',')}`,
+  )
+}
+
+// Same lag, but Yahoo omits the session entirely (no timestamp at all).
+{
+  const result = dailyRebuildCandidateDateKeys({
+    requiredDateKeys: ['2026-12-22', '2026-12-22'],
+    latestDateKey: '2026-12-24',
+    lastDateKey: '2026-12-22',
+    droppedDateKeys: [],
+    maxDateKey: '2026-12-27',
+    earliestDateKey: '2026-10-30',
+  })
+  assert(
+    result.join(',') === '2026-12-23,2026-12-24',
+    `expected missing 12-23 and today to rebuild, got ${result.join(',')}`,
+  )
+}
+
+// Old closed trade: nothing past the requested end, nothing beyond 5m reach.
+{
+  const result = dailyRebuildCandidateDateKeys({
+    requiredDateKeys: ['2026-09-21', '2026-09-22'],
+    latestDateKey: '2026-12-24',
+    lastDateKey: '2026-09-25',
+    droppedDateKeys: ['2026-09-23'],
+    maxDateKey: '2026-09-27',
+    earliestDateKey: '2026-10-30',
+  })
+  assert(result.length === 0, `expected no rebuilds for old trade, got ${result.join(',')}`)
+}
+
+// Open trade entered today: today rebuilds even though a partial candle exists.
+{
+  const result = dailyRebuildCandidateDateKeys({
+    requiredDateKeys: ['2026-12-24', null],
+    latestDateKey: '2026-12-24',
+    lastDateKey: '2026-12-24',
+    droppedDateKeys: [],
+    maxDateKey: '2026-12-24',
+    earliestDateKey: '2026-10-30',
+  })
+  assert(result.join(',') === '2026-12-24', `expected today to rebuild, got ${result.join(',')}`)
 }
 
 console.log('chart-regression: PASS')
