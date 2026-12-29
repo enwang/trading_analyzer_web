@@ -70,12 +70,13 @@ function collectLegs(trades: Trade[]): Leg[] {
 }
 
 /**
- * Net-share dust below this is treated as flat. Fractional-share residuals
- * (e.g. 0.004 shares left after a close-out) would otherwise render as a
- * 0-share row with $0 market value; 0.005 matches formatShares' display
- * normalization, so anything that would display as 0 shares is dropped.
+ * Net-share dust below this is treated as flat. Split-restated legs carry
+ * rounded fractional shares (e.g. ETHA's reverse-split legs net to 0.01
+ * shares after a full close-out), which would otherwise render as a
+ * near-0-share phantom row; a genuine sub-0.05-share remainder is worth
+ * a few dollars at most and is not a position Wilson manages.
  */
-const ZERO_SHARES_EPS = 0.005
+const ZERO_SHARES_EPS = 0.05
 
 export interface SplitEvent {
   /** First trading day on the post-split basis (ex-date), YYYY-MM-DD. */
@@ -88,13 +89,18 @@ export interface SplitEvent {
  * Reconstruct open stock positions at the close of `dateKey` (YYYY-MM-DD, ET)
  * by replaying every execution leg on or before that date.
  *
- * Split handling — as-traded basis: legs carry the share count and price of
- * their own day, so each leg is first restated into snapshot-date share
- * units by every split with ex-date in (leg date, snapshot date]: shares
- * multiply by the factor, price divides by it. A position bought before an
- * 8:1 split therefore shows pre-split shares/cost on pre-split snapshot
- * dates and 8x shares at 1/8 cost afterwards, matching the unadjusted
- * close the price API returns; market value is continuous across the split.
+ * Split handling — as-traded basis, but note the legs themselves are NOT
+ * as-traded: IBKR Flex restates historical executions to today's split
+ * basis (verified 2026-12-28 against ETHA's 1:3 reverse split and CRWD's
+ * 4:1 split — leg share counts/prices before and after the ex-date are on
+ * one consistent, current basis and net to zero). So each leg is converted
+ * from today's basis back to the snapshot date's basis by every split with
+ * ex-date AFTER the snapshot date: shares divide by the factor, price
+ * multiplies by it. A position bought before an 8:1 split therefore shows
+ * pre-split shares/cost on pre-split snapshot dates and 8x shares at 1/8
+ * cost afterwards, matching the unadjusted close the price API returns;
+ * market value is continuous across the split. (Applying the factor the
+ * other way double-adjusts and manufactures phantom positions.)
  */
 export function positionsAtClose(
   trades: Trade[],
@@ -104,14 +110,16 @@ export function positionsAtClose(
   const book = new Map<string, { shares: number; avgCost: number }>()
   for (const rawLeg of collectLegs(trades)) {
     if (rawLeg.date > dateKey) break
+    // Legs are on today's split basis; restate to the snapshot date's basis
+    // via splits whose ex-date is still in the snapshot's future.
     let factor = 1
     for (const s of splitsBySymbol[rawLeg.symbol] ?? []) {
-      if (s.date > rawLeg.date && s.date <= dateKey) factor *= s.factor
+      if (s.date > dateKey) factor *= s.factor
     }
     const leg =
       factor === 1
         ? rawLeg
-        : { ...rawLeg, delta: rawLeg.delta * factor, price: rawLeg.price / factor }
+        : { ...rawLeg, delta: rawLeg.delta / factor, price: rawLeg.price * factor }
     const cur = book.get(leg.symbol) ?? { shares: 0, avgCost: 0 }
     const next = cur.shares + leg.delta
     if (cur.shares === 0 || Math.sign(leg.delta) === Math.sign(cur.shares)) {
