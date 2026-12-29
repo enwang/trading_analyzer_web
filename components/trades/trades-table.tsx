@@ -347,6 +347,7 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
   const [filter, setFilter] = useState<OutcomeFilter>(initialFilter)
   const [range, setRange] = useState<DateRangeKey>('All')
   const [symbolSearch, setSymbolSearch] = useState(() => symbolQueryParam)
+  const [showTotal, setShowTotal] = useState(false)
 
   function selectRange(r: DateRangeKey) {
     setRange(r)
@@ -1360,6 +1361,18 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
                 </button>
               )}
             </div>
+            <button
+              type="button"
+              onClick={() => setShowTotal((v) => !v)}
+              aria-pressed={showTotal}
+              className={`h-8 shrink-0 rounded px-3 text-xs font-medium transition-colors md:order-6 ${
+                showTotal
+                  ? 'bg-foreground text-background'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`}
+            >
+              Total
+            </button>
             <div className="shrink-0 md:order-5">
               <OverviewSyncButton />
             </div>
@@ -1421,6 +1434,44 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
         </div>
       </div>
       {error && <div className="text-sm text-red-700">{error}</div>}
+      {showTotal && (() => {
+        let totalPnl = 0
+        let counted = 0
+        let wins = 0
+        let losses = 0
+        let openCount = 0
+        for (const t of filtered) {
+          const isOpen = t.exitTime == null || t.outcome === 'open'
+          const pnl = isOpen ? currentWin(t) : t.pnl
+          if (isOpen) openCount += 1
+          if (pnl == null) continue
+          totalPnl += pnl
+          counted += 1
+          if (!isOpen && pnl > 0) wins += 1
+          if (!isOpen && pnl < 0) losses += 1
+        }
+        const closed = wins + losses
+        return (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-card px-3 py-2 text-sm">
+            <span className="font-medium">
+              Total P&amp;L{' '}
+              <span className={signedValueClass(totalPnl)}>
+                {totalPnl >= 0 ? '+' : '-'}${Math.abs(totalPnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            </span>
+            <span className="text-muted-foreground">{filtered.length} trades</span>
+            {closed > 0 && (
+              <span className="text-muted-foreground">
+                {wins}W / {losses}L · {((wins / closed) * 100).toFixed(0)}% win
+              </span>
+            )}
+            {openCount > 0 && <span className="text-muted-foreground">{openCount} open (live)</span>}
+            {counted < filtered.length && (
+              <span className="text-muted-foreground">{filtered.length - counted} without P&amp;L excluded</span>
+            )}
+          </div>
+        )
+      })()}
 
       {/* Mobile card list (below md): the full table is ~1500px wide, so on a
           phone the key numbers (P&L, R) sit several swipes off-screen. Each
