@@ -3,7 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
 import type { Trade } from '@/types/trade'
-import { positionsAtClose, type SplitEvent } from '@/lib/replay'
+import {
+  legsNeedingBasisCheck,
+  positionsAtClose,
+  type LegCloses,
+  type SplitEvent,
+} from '@/lib/replay'
 import { formatShares } from '@/lib/format'
 import {
   Table,
@@ -77,9 +82,32 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
     return () => ctrl.abort()
   }, [allSymbolsKey])
 
+  // Stored legs are on mixed split bases; fetch leg-day closes once so each
+  // split-affected leg's basis can be judged (see lib/replay.ts). Until this
+  // lands, positions use the today-basis default and then correct in place.
+  const [legCloses, setLegCloses] = useState<LegCloses>({})
+  const basisLegsKey = useMemo(() => {
+    if (Object.keys(splits).length === 0) return ''
+    return JSON.stringify(legsNeedingBasisCheck(trades, splits))
+  }, [trades, splits])
+  useEffect(() => {
+    if (!basisLegsKey || basisLegsKey === '[]') return
+    const ctrl = new AbortController()
+    fetch('/api/market/leg-closes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ legs: JSON.parse(basisLegsKey) }),
+      signal: ctrl.signal,
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((json) => setLegCloses(json.closes ?? {}))
+      .catch(() => {})
+    return () => ctrl.abort()
+  }, [basisLegsKey])
+
   const positions = useMemo(
-    () => positionsAtClose(trades, date, splits),
-    [trades, date, splits]
+    () => positionsAtClose(trades, date, splits, legCloses),
+    [trades, date, splits, legCloses]
   )
   const symbolsKey = positions.map((p) => p.symbol).sort().join(',')
 

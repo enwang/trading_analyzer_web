@@ -85,41 +85,97 @@ export interface SplitEvent {
   factor: number
 }
 
+/** Cumulative split factor F(t): product of factors with ex-date <= t. */
+function cumulativeFactor(splits: SplitEvent[], dateKey: string): number {
+  let f = 1
+  for (const s of splits) if (s.date <= dateKey) f *= s.factor
+  return f
+}
+
+/**
+ * Leg-day unadjusted closes used to judge each leg's stored split basis,
+ * keyed `${symbol}|${legDate}`. Fetched from /api/market/leg-closes.
+ */
+export type LegCloses = Record<string, number | null>
+
+/**
+ * Which (symbol, leg date) pairs need a leg-day close to judge basis:
+ * legs of symbols that split after the leg date, by a factor big enough
+ * to judge reliably. Everything else converts unambiguously.
+ */
+export function legsNeedingBasisCheck(
+  trades: Trade[],
+  splitsBySymbol: Record<string, SplitEvent[]>
+): Array<{ symbol: string; date: string }> {
+  const seen = new Set<string>()
+  const out: Array<{ symbol: string; date: string }> = []
+  for (const leg of collectLegs(trades)) {
+    const splits = splitsBySymbol[leg.symbol] ?? []
+    if (splits.length === 0) continue
+    const afterLeg = cumulativeFactor(splits, '9999-12-31') / cumulativeFactor(splits, leg.date)
+    if (afterLeg < 1.5 && afterLeg > 1 / 1.5) continue
+    const key = `${leg.symbol}|${leg.date}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({ symbol: leg.symbol, date: leg.date })
+  }
+  return out
+}
+
 /**
  * Reconstruct open stock positions at the close of `dateKey` (YYYY-MM-DD, ET)
  * by replaying every execution leg on or before that date.
  *
- * Split handling — as-traded basis, but note the legs themselves are NOT
- * as-traded: IBKR Flex restates historical executions to today's split
- * basis (verified 2026-12-28 against ETHA's 1:3 reverse split and CRWD's
- * 4:1 split — leg share counts/prices before and after the ex-date are on
- * one consistent, current basis and net to zero). So each leg is converted
- * from today's basis back to the snapshot date's basis by every split with
- * ex-date AFTER the snapshot date: shares divide by the factor, price
- * multiplies by it. A position bought before an 8:1 split therefore shows
- * pre-split shares/cost on pre-split snapshot dates and 8x shares at 1/8
- * cost afterwards, matching the unadjusted close the price API returns;
- * market value is continuous across the split. (Applying the factor the
- * other way double-adjusts and manufactures phantom positions.)
+ * Split handling — snapshot shown on that day's basis, but the stored legs
+ * are on MIXED bases (verified 2026-12-28): legs synced after a split are
+ * restated by IBKR Flex to today's basis (ETHA 1:3 reverse, CRWD 4:1 —
+ * prices consistent across the ex-date, net to zero), while legs synced
+ * before the split keep their as-traded basis (SNDK Feb-2026 leg stored
+ * ~15 shares @ ~$622 pre-8:1-split; treating it as today's basis showed a
+ * $4,978 average cost on the 2026-02-28 snapshot). So basis is judged per
+ * leg against that day's unadjusted close (`legCloses`): leg price / close
+ * ≈ 1 → as-traded; ≈ 1/F(splits after the leg) → today's basis. The
+ * nearer match in log space wins — intraday fills sit within a few percent
+ * of the close, while split factors are usually ≥2 or ≤0.5, so the two
+ * hypotheses are orders apart. When the post-leg factor is near 1 (e.g.
+ * 5:4) or no close is available, default to today's basis.
+ *
+ * Conversion to the snapshot basis, with F(t) the cumulative split factor
+ * through t: as-traded leg scales shares by F(snapshot)/F(leg date);
+ * today's-basis leg scales by F(snapshot)/F(now); price scales inversely.
+ * Market value is continuous across a split either way.
  */
 export function positionsAtClose(
   trades: Trade[],
   dateKey: string,
-  splitsBySymbol: Record<string, SplitEvent[]> = {}
+  splitsBySymbol: Record<string, SplitEvent[]> = {},
+  legCloses: LegCloses = {}
 ): ReplayPosition[] {
   const book = new Map<string, { shares: number; avgCost: number }>()
   for (const rawLeg of collectLegs(trades)) {
     if (rawLeg.date > dateKey) break
-    // Legs are on today's split basis; restate to the snapshot date's basis
-    // via splits whose ex-date is still in the snapshot's future.
-    let factor = 1
-    for (const s of splitsBySymbol[rawLeg.symbol] ?? []) {
-      if (s.date > dateKey) factor *= s.factor
+    const splits = splitsBySymbol[rawLeg.symbol] ?? []
+    let scale = 1 // shares multiplier into snapshot basis; price divides by it
+    if (splits.length > 0) {
+      const fSnap = cumulativeFactor(splits, dateKey)
+      const fLeg = cumulativeFactor(splits, rawLeg.date)
+      const fNow = cumulativeFactor(splits, '9999-12-31')
+      const afterLeg = fNow / fLeg
+      let asTraded = false
+      if (afterLeg >= 1.5 || afterLeg <= 1 / 1.5) {
+        const close = legCloses[`${rawLeg.symbol}|${rawLeg.date}`]
+        if (close != null && close > 0 && rawLeg.price > 0) {
+          const ratio = rawLeg.price / close
+          // Hypotheses: ratio ≈ 1 (as-traded) vs ratio ≈ 1/afterLeg (today).
+          asTraded = Math.abs(Math.log(ratio)) < Math.abs(Math.log(ratio * afterLeg))
+        }
+      }
+      scale = asTraded ? fSnap / fLeg : fSnap / fNow
     }
     const leg =
-      factor === 1
+      scale === 1
         ? rawLeg
-        : { ...rawLeg, delta: rawLeg.delta / factor, price: rawLeg.price * factor }
+        : { ...rawLeg, delta: rawLeg.delta * scale, price: rawLeg.price / scale }
     const cur = book.get(leg.symbol) ?? { shares: 0, avgCost: 0 }
     const next = cur.shares + leg.delta
     if (cur.shares === 0 || Math.sign(leg.delta) === Math.sign(cur.shares)) {
