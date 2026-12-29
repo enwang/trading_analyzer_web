@@ -70,6 +70,14 @@ function collectLegs(trades: Trade[]): Leg[] {
 }
 
 /**
+ * Net-share dust below this is treated as flat. Fractional-share residuals
+ * (e.g. 0.004 shares left after a close-out) would otherwise render as a
+ * 0-share row with $0 market value; 0.005 matches formatShares' display
+ * normalization, so anything that would display as 0 shares is dropped.
+ */
+const ZERO_SHARES_EPS = 0.005
+
+/**
  * Reconstruct open stock positions at the close of `dateKey` (YYYY-MM-DD, ET)
  * by replaying every execution leg on or before that date.
  */
@@ -92,8 +100,10 @@ export function positionsAtClose(trades: Trade[], dateKey: string): ReplayPositi
     }
     // Pure reduction: avgCost of the remainder is unchanged.
     cur.shares = next
-    if (Math.abs(cur.shares) < 1e-9) book.delete(leg.symbol)
+    if (Math.abs(cur.shares) < ZERO_SHARES_EPS) book.delete(leg.symbol)
     else book.set(leg.symbol, cur)
   }
-  return [...book.entries()].map(([symbol, v]) => ({ symbol, shares: v.shares, avgCost: v.avgCost }))
+  return [...book.entries()]
+    .filter(([, v]) => Math.abs(v.shares) >= ZERO_SHARES_EPS)
+    .map(([symbol, v]) => ({ symbol, shares: v.shares, avgCost: v.avgCost }))
 }
