@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
 import type { Trade } from '@/types/trade'
-import { positionsAtClose } from '@/lib/replay'
+import { positionsAtClose, type SplitEvent } from '@/lib/replay'
 import { formatShares } from '@/lib/format'
 import {
   Table,
@@ -60,7 +60,27 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
   const [priceError, setPriceError] = useState(false)
   const playRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
-  const positions = useMemo(() => positionsAtClose(trades, date), [trades, date])
+  const [splits, setSplits] = useState<Record<string, SplitEvent[]>>({})
+  const allSymbolsKey = useMemo(
+    () => Array.from(new Set(trades.map((t) => t.symbol))).sort().join(','),
+    [trades]
+  )
+  useEffect(() => {
+    if (!allSymbolsKey) return
+    const ctrl = new AbortController()
+    fetch(`/api/market/splits?symbols=${encodeURIComponent(allSymbolsKey)}`, {
+      signal: ctrl.signal,
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((json) => setSplits(json.splits ?? {}))
+      .catch(() => {})
+    return () => ctrl.abort()
+  }, [allSymbolsKey])
+
+  const positions = useMemo(
+    () => positionsAtClose(trades, date, splits),
+    [trades, date, splits]
+  )
   const symbolsKey = positions.map((p) => p.symbol).sort().join(',')
 
   // NAV on or before the selected date, plus the previous NAV record.
@@ -265,7 +285,9 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Snapshot at the close of {date}, rebuilt from execution legs. Short market value is negative,
+        Snapshot at the close of {date}, rebuilt from execution legs. Shares, cost and close are on
+        that day's basis (splits restated, so a pre-split date shows pre-split shares and price).
+        Short market value is negative,
         so positions + cash sum to NAV. Cash is the residual (NAV − stock market value) and absorbs
         anything not shown here — options, interest, dividends, fees — so it is not pure settled cash.
         {missingPrices.length > 0 &&

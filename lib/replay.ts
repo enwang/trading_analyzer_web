@@ -77,14 +77,41 @@ function collectLegs(trades: Trade[]): Leg[] {
  */
 const ZERO_SHARES_EPS = 0.005
 
+export interface SplitEvent {
+  /** First trading day on the post-split basis (ex-date), YYYY-MM-DD. */
+  date: string
+  /** Share multiplier: 8 for an 8:1 forward split, 0.1 for a 1:10 reverse. */
+  factor: number
+}
+
 /**
  * Reconstruct open stock positions at the close of `dateKey` (YYYY-MM-DD, ET)
  * by replaying every execution leg on or before that date.
+ *
+ * Split handling — as-traded basis: legs carry the share count and price of
+ * their own day, so each leg is first restated into snapshot-date share
+ * units by every split with ex-date in (leg date, snapshot date]: shares
+ * multiply by the factor, price divides by it. A position bought before an
+ * 8:1 split therefore shows pre-split shares/cost on pre-split snapshot
+ * dates and 8x shares at 1/8 cost afterwards, matching the unadjusted
+ * close the price API returns; market value is continuous across the split.
  */
-export function positionsAtClose(trades: Trade[], dateKey: string): ReplayPosition[] {
+export function positionsAtClose(
+  trades: Trade[],
+  dateKey: string,
+  splitsBySymbol: Record<string, SplitEvent[]> = {}
+): ReplayPosition[] {
   const book = new Map<string, { shares: number; avgCost: number }>()
-  for (const leg of collectLegs(trades)) {
-    if (leg.date > dateKey) break
+  for (const rawLeg of collectLegs(trades)) {
+    if (rawLeg.date > dateKey) break
+    let factor = 1
+    for (const s of splitsBySymbol[rawLeg.symbol] ?? []) {
+      if (s.date > rawLeg.date && s.date <= dateKey) factor *= s.factor
+    }
+    const leg =
+      factor === 1
+        ? rawLeg
+        : { ...rawLeg, delta: rawLeg.delta * factor, price: rawLeg.price / factor }
     const cur = book.get(leg.symbol) ?? { shares: 0, avgCost: 0 }
     const next = cur.shares + leg.delta
     if (cur.shares === 0 || Math.sign(leg.delta) === Math.sign(cur.shares)) {

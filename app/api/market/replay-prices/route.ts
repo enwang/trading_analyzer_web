@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { fetchSplits, unadjustClose } from '@/lib/market/yahoo-splits'
 
 export interface ReplayPrice {
   close: number | null
@@ -45,7 +46,10 @@ async function fetchCloseOnOrBefore(symbol: string, date: string): Promise<Repla
     const barDate = etDateKey(timestamps[i])
     const close = closes[i]
     if (barDate <= date && close != null && Number.isFinite(close)) {
-      value = { close, closeDate: barDate }
+      // Yahoo closes are split-adjusted to today's basis; Replay shows the
+      // price actually traded that day, so undo splits after the bar date.
+      const splits = await fetchSplits(symbol).catch(() => [])
+      value = { close: unadjustClose(close, barDate, splits), closeDate: barDate }
       break
     }
   }
