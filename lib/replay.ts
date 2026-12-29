@@ -127,23 +127,27 @@ export function legsNeedingBasisCheck(
  * by replaying every execution leg on or before that date.
  *
  * Split handling — snapshot shown on that day's basis, but the stored legs
- * are on MIXED bases (verified 2026-12-28): legs synced after a split are
- * restated by IBKR Flex to today's basis (ETHA 1:3 reverse, CRWD 4:1 —
- * prices consistent across the ex-date, net to zero), while legs synced
- * before the split keep their as-traded basis (SNDK Feb-2026 leg stored
- * ~15 shares @ ~$622 pre-8:1-split; treating it as today's basis showed a
- * $4,978 average cost on the 2026-02-28 snapshot). So basis is judged per
- * leg against that day's unadjusted close (`legCloses`): leg price / close
- * ≈ 1 → as-traded; ≈ 1/F(splits after the leg) → today's basis. The
- * nearer match in log space wins — intraday fills sit within a few percent
- * of the close, while split factors are usually ≥2 or ≤0.5, so the two
- * hypotheses are orders apart. When the post-leg factor is near 1 (e.g.
- * 5:4) or no close is available, default to today's basis.
+ * are on MIXED bases (verified 2026-12-28), and shares and price must be
+ * judged separately: leg SHARES are always on today's basis (Flex quantity
+ * restated; synthesized open-lot legs also carry today's remaining shares),
+ * while leg PRICE is mixed — legs synced after a split are restated to
+ * today's basis (ETHA 1:3 reverse, CRWD 4:1 — prices consistent across the
+ * ex-date, net to zero), while the SNDK Feb-2026 leg kept its as-traded
+ * price (~120 shares @ ~$622 pre-8:1-split: shares today's basis, price
+ * as-traded). Judging the whole leg by price alone left those 120 shares
+ * unscaled on the 2026-02-28 snapshot (15 @ $622 is correct; market value
+ * was 8x). So price basis is judged per leg against that day's unadjusted
+ * close (`legCloses`): leg price / close ≈ 1 → as-traded price;
+ * ≈ 1/F(splits after the leg) → today's-basis price. The nearer match in
+ * log space wins — intraday fills sit within a few percent of the close,
+ * while split factors are usually ≥2 or ≤0.5, so the two hypotheses are
+ * orders apart. When the post-leg factor is near 1 (e.g. 5:4) or no close
+ * is available, default to today's-basis price.
  *
  * Conversion to the snapshot basis, with F(t) the cumulative split factor
- * through t: as-traded leg scales shares by F(snapshot)/F(leg date);
- * today's-basis leg scales by F(snapshot)/F(now); price scales inversely.
- * Market value is continuous across a split either way.
+ * through t: shares always scale by F(snapshot)/F(now); price scales by
+ * F(leg date)/F(snapshot) if as-traded, F(now)/F(snapshot) if today's
+ * basis. Market value is continuous across a split either way.
  */
 export function positionsAtClose(
   trades: Trade[],
@@ -155,27 +159,29 @@ export function positionsAtClose(
   for (const rawLeg of collectLegs(trades)) {
     if (rawLeg.date > dateKey) break
     const splits = splitsBySymbol[rawLeg.symbol] ?? []
-    let scale = 1 // shares multiplier into snapshot basis; price divides by it
+    let shareScale = 1 // shares are always stored on today's basis
+    let priceScale = 1 // price basis is mixed; judged per leg below
     if (splits.length > 0) {
       const fSnap = cumulativeFactor(splits, dateKey)
       const fLeg = cumulativeFactor(splits, rawLeg.date)
       const fNow = cumulativeFactor(splits, '9999-12-31')
       const afterLeg = fNow / fLeg
-      let asTraded = false
+      let asTradedPrice = false
       if (afterLeg >= 1.5 || afterLeg <= 1 / 1.5) {
         const close = legCloses[`${rawLeg.symbol}|${rawLeg.date}`]
         if (close != null && close > 0 && rawLeg.price > 0) {
           const ratio = rawLeg.price / close
           // Hypotheses: ratio ≈ 1 (as-traded) vs ratio ≈ 1/afterLeg (today).
-          asTraded = Math.abs(Math.log(ratio)) < Math.abs(Math.log(ratio * afterLeg))
+          asTradedPrice = Math.abs(Math.log(ratio)) < Math.abs(Math.log(ratio * afterLeg))
         }
       }
-      scale = asTraded ? fSnap / fLeg : fSnap / fNow
+      shareScale = fSnap / fNow
+      priceScale = asTradedPrice ? fLeg / fSnap : fNow / fSnap
     }
     const leg =
-      scale === 1
+      shareScale === 1 && priceScale === 1
         ? rawLeg
-        : { ...rawLeg, delta: rawLeg.delta * scale, price: rawLeg.price / scale }
+        : { ...rawLeg, delta: rawLeg.delta * shareScale, price: rawLeg.price * priceScale }
     const cur = book.get(leg.symbol) ?? { shares: 0, avgCost: 0 }
     const next = cur.shares + leg.delta
     if (cur.shares === 0 || Math.sign(leg.delta) === Math.sign(cur.shares)) {
