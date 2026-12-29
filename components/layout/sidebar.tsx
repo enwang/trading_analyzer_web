@@ -15,6 +15,7 @@ import {
   Sun,
   Upload,
   LayoutDashboard,
+  History,
   LogOut,
   X,
 } from 'lucide-react'
@@ -25,6 +26,7 @@ const nav = [
   { href: '/trades', label: 'Trades', icon: List },
   { href: '/analysis', label: 'Analysis', icon: BarChart2 },
   { href: '/themes', label: 'Themes', icon: LayoutGrid },
+  { href: '/replay', label: 'Replay', icon: History },
   { href: '/notes', label: 'Notes', icon: NotebookPen },
   { href: '/report', label: 'Report', icon: FileBarChart2 },
   { href: '/import', label: 'Import', icon: Upload },
