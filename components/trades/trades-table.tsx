@@ -347,7 +347,7 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
   const [filter, setFilter] = useState<OutcomeFilter>(initialFilter)
   const [range, setRange] = useState<DateRangeKey>('All')
   const [symbolSearch, setSymbolSearch] = useState(() => symbolQueryParam)
-  const [showTotal, setShowTotal] = useState(false)
+  const [showTotal, setShowTotal] = useState(true)
 
   function selectRange(r: DateRangeKey) {
     setRange(r)
@@ -415,7 +415,7 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
   const [sortKey, setSortKey] = useState<SortKey>(initialSortKey)
   const [sortDir, setSortDir] = useState<SortDir>(initialSortDir)
   const [columnOrder, setColumnOrder] = useState<ColumnId[]>(DEFAULT_COLUMN_ORDER)
-  const [columnOrderHydrated, setColumnOrderHydrated] = useState(false)
+  const [columnOrderHydrated, setColumnOrderHydrated] = useState(true)
   const [draggingColumn, setDraggingColumn] = useState<ColumnId | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [liveQuotes, setLiveQuotes] = useState<Record<string, number | null>>({})
@@ -1376,46 +1376,9 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
           </h1>
         </div>
         <div className="grid grid-cols-2 items-center gap-2 md:flex md:flex-wrap md:justify-end">
-          {/* Mobile: search + Sync share one full-width row. On md the wrapper
-              dissolves (contents) and both join the flex row in their original
-              positions via the order utilities. */}
-          <div className="col-span-2 flex items-start gap-2 md:contents">
-            <div className="relative min-w-0 flex-1 md:order-1 md:w-44 md:flex-none">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={symbolSearch}
-                onChange={(e) => setSymbolSearchAndUrl(e.target.value)}
-                placeholder="Symbol"
-                className="h-8 pl-8 pr-8 uppercase"
-                aria-label="Filter by symbol"
-              />
-              {symbolSearch && (
-                <button
-                  type="button"
-                  onClick={() => setSymbolSearchAndUrl('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  aria-label="Clear symbol search"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowTotal((v) => !v)}
-              aria-pressed={showTotal}
-              className={`h-8 shrink-0 rounded px-3 text-xs font-medium transition-colors md:order-6 ${
-                showTotal
-                  ? 'bg-foreground text-background'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-            >
-              Total
-            </button>
             <div className="shrink-0 md:order-5">
               <OverviewSyncButton />
             </div>
-          </div>
           <div className="col-span-2 flex gap-1 md:order-2">
             {DATE_RANGES.map((r) => (
               <button
@@ -1856,6 +1819,40 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
             )}
           </TableBody>
         </Table>
+      </div>
+      <div className="flex items-start gap-2">
+            <div className="relative min-w-0 flex-1 md:w-44 md:flex-none">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={symbolSearch}
+                onChange={(e) => setSymbolSearchAndUrl(e.target.value)}
+                placeholder="Symbol"
+                className="h-8 pl-8 pr-8 uppercase"
+                aria-label="Filter by symbol"
+              />
+              {symbolSearch && (
+                <button
+                  type="button"
+                  onClick={() => setSymbolSearchAndUrl('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label="Clear symbol search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowTotal((v) => !v)}
+              aria-pressed={showTotal}
+              className={`h-8 shrink-0 rounded px-3 text-xs font-medium transition-colors ${
+                showTotal
+                  ? 'bg-foreground text-background'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`}
+            >
+              Total
+            </button>
       </div>
     </div>
   )
