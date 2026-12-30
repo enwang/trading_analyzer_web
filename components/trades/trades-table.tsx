@@ -1317,6 +1317,45 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
   }, [])
 
 
+  const totalStats = (() => {
+    let totalPnl = 0
+    let counted = 0
+    let wins = 0
+    let losses = 0
+    let openCount = 0
+    for (const t of filtered) {
+      const isOpen = t.exitTime == null || t.outcome === 'open'
+      const pnl = isOpen ? currentWin(t) : t.pnl
+      if (isOpen) openCount += 1
+      if (pnl == null) continue
+      totalPnl += pnl
+      counted += 1
+      if (!isOpen && pnl > 0) wins += 1
+      if (!isOpen && pnl < 0) losses += 1
+    }
+    return { totalPnl, counted, wins, losses, openCount }
+  })()
+  const totalSummaryText = (
+    <>
+      <span className="font-medium">
+        Total P&amp;L{' '}
+        <span className={signedValueClass(totalStats.totalPnl)}>
+          {totalStats.totalPnl >= 0 ? '+' : '-'}${Math.abs(totalStats.totalPnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+        </span>
+      </span>
+      <span className="text-muted-foreground">{filtered.length} trades</span>
+      {totalStats.wins + totalStats.losses > 0 && (
+        <span className="text-muted-foreground">
+          {totalStats.wins}W / {totalStats.losses}L · {((totalStats.wins / (totalStats.wins + totalStats.losses)) * 100).toFixed(0)}% win
+        </span>
+      )}
+      {totalStats.openCount > 0 && <span className="text-muted-foreground">{totalStats.openCount} open (live)</span>}
+      {totalStats.counted < filtered.length && (
+        <span className="text-muted-foreground">{filtered.length - totalStats.counted} without P&amp;L excluded</span>
+      )}
+    </>
+  )
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -1434,44 +1473,6 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
         </div>
       </div>
       {error && <div className="text-sm text-red-700">{error}</div>}
-      {showTotal && (() => {
-        let totalPnl = 0
-        let counted = 0
-        let wins = 0
-        let losses = 0
-        let openCount = 0
-        for (const t of filtered) {
-          const isOpen = t.exitTime == null || t.outcome === 'open'
-          const pnl = isOpen ? currentWin(t) : t.pnl
-          if (isOpen) openCount += 1
-          if (pnl == null) continue
-          totalPnl += pnl
-          counted += 1
-          if (!isOpen && pnl > 0) wins += 1
-          if (!isOpen && pnl < 0) losses += 1
-        }
-        const closed = wins + losses
-        return (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-card px-3 py-2 text-sm">
-            <span className="font-medium">
-              Total P&amp;L{' '}
-              <span className={signedValueClass(totalPnl)}>
-                {totalPnl >= 0 ? '+' : '-'}${Math.abs(totalPnl).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </span>
-            </span>
-            <span className="text-muted-foreground">{filtered.length} trades</span>
-            {closed > 0 && (
-              <span className="text-muted-foreground">
-                {wins}W / {losses}L · {((wins / closed) * 100).toFixed(0)}% win
-              </span>
-            )}
-            {openCount > 0 && <span className="text-muted-foreground">{openCount} open (live)</span>}
-            {counted < filtered.length && (
-              <span className="text-muted-foreground">{filtered.length - counted} without P&amp;L excluded</span>
-            )}
-          </div>
-        )
-      })()}
 
       {/* Mobile card list (below md): the full table is ~1500px wide, so on a
           phone the key numbers (P&L, R) sit several swipes off-screen. Each
@@ -1551,6 +1552,11 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
             </Link>
           )
         })}
+        {showTotal && filtered.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+            {totalSummaryText}
+          </div>
+        )}
       </div>
 
       <div className={`hidden rounded-lg border overflow-x-auto transition-opacity duration-150 md:block ${isPending ? 'opacity-50' : 'opacity-100'}`}>
@@ -1839,6 +1845,15 @@ export function TradesTable({ trades, accountEquity }: { trades: Trade[]; accoun
                 })}
               </TableRow>
             )})}
+            {showTotal && filtered.length > 0 && (
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableCell colSpan={visibleColumnOrder.length} className="py-2">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                    {totalSummaryText}
+                  </div>
+                </TableCell>
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </div>
