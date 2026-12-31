@@ -46,16 +46,24 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return
 
   if (request.mode === 'navigate') {
+    // Network-first, but never hang on a stalled fetch (iOS PWA resume can
+    // leave the first navigation request pending forever): if the network
+    // has not answered in 4s and we have a cached copy, serve that and let
+    // the fetch finish in the background to refresh the cache.
+    const network = fetch(request).then((response) => {
+      if (response.ok) {
+        const copy = response.clone()
+        caches.open(PAGE_CACHE).then((cache) => cache.put(request, copy))
+      }
+      return response
+    })
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone()
-            caches.open(PAGE_CACHE).then((cache) => cache.put(request, copy))
-          }
-          return response
-        })
-        .catch(() => caches.match(request, { ignoreSearch: true }))
+      Promise.race([
+        network,
+        new Promise((resolve) => setTimeout(resolve, 4000)).then(() =>
+          caches.match(request, { ignoreSearch: true }).then((cached) => cached ?? network)
+        ),
+      ]).catch(() => caches.match(request, { ignoreSearch: true }))
     )
     return
   }
