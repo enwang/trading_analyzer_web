@@ -16,6 +16,25 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## Auth Hardening
+
+This is a single-user app: there is no public sign-up page (`/signup` was
+removed 2026-12-31). Create/reset the one account from the Supabase
+dashboard (Authentication → Users) if ever needed.
+
+Recommended Supabase dashboard settings:
+
+- Authentication → Sign In / Providers: disable new user sign-ups
+  ("Allow new users to sign up" off), so the anon key cannot create accounts.
+- Enable MFA on the Supabase organization account itself.
+- Login CAPTCHA (Cloudflare Turnstile): the login page renders Turnstile
+  and passes the token to Supabase Auth when
+  `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set (see `.env.example`). To turn it
+  on: create a Turnstile widget in Cloudflare, enable CAPTCHA protection
+  under Supabase Authentication → Bot and Abuse Protection with the widget
+  secret, and set the site key in Vercel env vars. Set the site key before
+  enabling protection in Supabase, or sign-in will be rejected.
+
 ## IBKR Open Stop Orders
 
 `Sync now` can copy active IBKR stop orders into matching open trades. When `Initial SL` is empty, the first matched order initializes both `Initial SL` and `Current SL`. Later order changes update only `Current SL` and never overwrite an existing `Initial SL`.
