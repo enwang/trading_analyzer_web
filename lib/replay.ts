@@ -11,6 +11,12 @@ export interface ReplayPosition {
    * resets the cost of the remainder to that leg's price.
    */
   avgCost: number
+  /**
+   * ISO timestamp of the leg that opened the current episode: the first
+   * leg from flat, or the leg that flipped the position through zero.
+   * Adds and partial reductions do not move it.
+   */
+  openTime: string
 }
 
 /** Market-timezone (ET) calendar date for an ISO timestamp, YYYY-MM-DD. */
@@ -155,7 +161,7 @@ export function positionsAtClose(
   splitsBySymbol: Record<string, SplitEvent[]> = {},
   legCloses: LegCloses = {}
 ): ReplayPosition[] {
-  const book = new Map<string, { shares: number; avgCost: number }>()
+  const book = new Map<string, { shares: number; avgCost: number; openTime: string }>()
   for (const rawLeg of collectLegs(trades)) {
     if (rawLeg.date > dateKey) break
     const splits = splitsBySymbol[rawLeg.symbol] ?? []
@@ -182,8 +188,9 @@ export function positionsAtClose(
       shareScale === 1 && priceScale === 1
         ? rawLeg
         : { ...rawLeg, delta: rawLeg.delta * shareScale, price: rawLeg.price * priceScale }
-    const cur = book.get(leg.symbol) ?? { shares: 0, avgCost: 0 }
+    const cur = book.get(leg.symbol) ?? { shares: 0, avgCost: 0, openTime: leg.time }
     const next = cur.shares + leg.delta
+    if (cur.shares === 0) cur.openTime = leg.time
     if (cur.shares === 0 || Math.sign(leg.delta) === Math.sign(cur.shares)) {
       // Opening or adding in the same direction: blend cost share-weighted.
       const totalAbs = Math.abs(cur.shares) + Math.abs(leg.delta)
@@ -194,6 +201,7 @@ export function positionsAtClose(
     } else if (next !== 0 && Math.sign(next) !== Math.sign(cur.shares)) {
       // Flipped through zero: remainder is a fresh position at this price.
       cur.avgCost = leg.price
+      cur.openTime = leg.time
     }
     // Pure reduction: avgCost of the remainder is unchanged.
     cur.shares = next
@@ -202,5 +210,5 @@ export function positionsAtClose(
   }
   return [...book.entries()]
     .filter(([, v]) => Math.abs(v.shares) >= ZERO_SHARES_EPS)
-    .map(([symbol, v]) => ({ symbol, shares: v.shares, avgCost: v.avgCost }))
+    .map(([symbol, v]) => ({ symbol, shares: v.shares, avgCost: v.avgCost, openTime: v.openTime }))
 }

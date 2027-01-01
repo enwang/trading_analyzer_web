@@ -5,6 +5,15 @@ export interface ReplayPrice {
   close: number | null
   /** ET date of the bar the close came from (may precede the requested date). */
   closeDate: string | null
+  /** Previous trading day's close, on the same as-traded basis as `close`. */
+  prevClose: number | null
+  prevCloseDate: string | null
+  /**
+   * Close vs previous close, in percent. Computed from Yahoo's
+   * split-adjusted closes so a split ex-date shows the real move, not the
+   * split factor.
+   */
+  dayChangePct: number | null
 }
 
 // In-memory cache: historical closes never change, so cache aggressively.
@@ -41,16 +50,34 @@ async function fetchCloseOnOrBefore(symbol: string, date: string): Promise<Repla
   const timestamps: number[] = result?.timestamp ?? []
   const closes: Array<number | null> = result?.indicators?.quote?.[0]?.close ?? []
 
-  let value: ReplayPrice = { close: null, closeDate: null }
-  for (let i = timestamps.length - 1; i >= 0; i--) {
+  let value: ReplayPrice = {
+    close: null,
+    closeDate: null,
+    prevClose: null,
+    prevCloseDate: null,
+    dayChangePct: null,
+  }
+  // Valid bars on or before the requested date, newest first.
+  const bars: Array<{ barDate: string; close: number }> = []
+  for (let i = timestamps.length - 1; i >= 0 && bars.length < 2; i--) {
     const barDate = etDateKey(timestamps[i])
     const close = closes[i]
     if (barDate <= date && close != null && Number.isFinite(close)) {
-      // Yahoo closes are split-adjusted to today's basis; Replay shows the
-      // price actually traded that day, so undo splits after the bar date.
-      const splits = await fetchSplits(symbol).catch(() => [])
-      value = { close: unadjustClose(close, barDate, splits), closeDate: barDate }
-      break
+      bars.push({ barDate, close })
+    }
+  }
+  if (bars.length > 0) {
+    // Yahoo closes are split-adjusted to today's basis; Replay shows the
+    // price actually traded that day, so undo splits after the bar date.
+    const splits = await fetchSplits(symbol).catch(() => [])
+    const [last, prev] = bars
+    value = {
+      close: unadjustClose(last.close, last.barDate, splits),
+      closeDate: last.barDate,
+      prevClose: prev ? unadjustClose(prev.close, prev.barDate, splits) : null,
+      prevCloseDate: prev?.barDate ?? null,
+      dayChangePct:
+        prev && prev.close !== 0 ? ((last.close - prev.close) / prev.close) * 100 : null,
     }
   }
   cache.set(key, { value, at: Date.now() })
@@ -74,7 +101,16 @@ export async function GET(request: Request) {
       try {
         return [symbol, await fetchCloseOnOrBefore(symbol, date)] as const
       } catch {
-        return [symbol, { close: null, closeDate: null } as ReplayPrice] as const
+        return [
+          symbol,
+          {
+            close: null,
+            closeDate: null,
+            prevClose: null,
+            prevCloseDate: null,
+            dayChangePct: null,
+          } as ReplayPrice,
+        ] as const
       }
     })
   )
