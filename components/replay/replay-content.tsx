@@ -189,6 +189,17 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
   const navChangePct = nav && prevNav && prevNav.total !== 0 ? (navChange! / prevNav.total) * 100 : null
   const grossExposure = rows.reduce((s, r) => s + Math.abs(r.marketValue ?? 0), 0)
 
+  // Latest day only: rough additional notional the account could still open
+  // (long or short — same number). No per-symbol margin data is stored, so
+  // assume a flat 30% maintenance rate on gross exposure (his IBKR maint
+  // margin ran ~31% of short market value on 2026-12-30): excess liquidity
+  // ≈ NAV − 30% × gross, and each new dollar of notional ties up ~30¢.
+  const MARGIN_RATE = 0.3
+  const isLatestDay = date >= lastNavDate
+  const excessLiquidity = nav ? nav.total - MARGIN_RATE * grossExposure : null
+  const addlCapacity =
+    excessLiquidity != null ? Math.max(excessLiquidity, 0) / MARGIN_RATE : null
+
   const btn =
     'inline-flex items-center justify-center rounded-md border px-2 py-1.5 text-sm hover:bg-accent disabled:opacity-40'
 
@@ -238,6 +249,22 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
           <div className="text-xs text-muted-foreground">Open positions</div>
           <div className="text-2xl font-semibold">{rows.length}</div>
         </div>
+        {isLatestDay && (
+          <div>
+            <div className="text-xs text-muted-foreground">
+              Can still open (est. @30% margin)
+            </div>
+            <div className="text-2xl font-semibold">
+              {fmtMoney(addlCapacity)}
+              {excessLiquidity != null ? (
+                <span className="text-base text-muted-foreground">
+                  {' '}
+                  (excess liq {fmtMoney(excessLiquidity)})
+                </span>
+              ) : null}
+            </div>
+          </div>
+        )}
       </div>
 
       {priceError && (
