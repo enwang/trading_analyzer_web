@@ -181,7 +181,8 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
         unrealizedPct,
       }
     })
-    .sort((a, b) => Math.abs(b.marketValue ?? 0) - Math.abs(a.marketValue ?? 0))
+    // Oldest open first, newest at the bottom.
+    .sort((a, b) => a.openTime.localeCompare(b.openTime))
 
   const pricedMv = rows.reduce((s, r) => s + (r.marketValue ?? 0), 0)
   const cash = nav ? nav.total - pricedMv : null
