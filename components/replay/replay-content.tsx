@@ -54,10 +54,10 @@ function fmtPct(v: number | null | undefined, digits = 2): string {
   return `${v >= 0 ? '+' : ''}${v.toFixed(digits)}%`
 }
 
-/** ET timestamp to the minute: 2026-12-30 12:41. */
+/** PT timestamp to the minute: 2026-12-30 12:41. */
 function fmtOpenTime(iso: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/New_York',
+    timeZone: 'America/Los_Angeles',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -249,7 +249,7 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
           <TableHeader>
             <TableRow>
               <TableHead>Symbol</TableHead>
-              <TableHead>Opened (ET)</TableHead>
+              <TableHead>Opened (PT)</TableHead>
               <TableHead>Side</TableHead>
               <TableHead className="text-right">Shares</TableHead>
               <TableHead className="text-right">Avg cost</TableHead>
