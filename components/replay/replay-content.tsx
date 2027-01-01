@@ -32,6 +32,11 @@ interface PriceInfo {
   dayChangePct: number | null
 }
 
+function weekdayLabel(dateKey: string): string {
+  const d = new Date(dateKey + 'T12:00:00Z')
+  return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getUTCDay()]
+}
+
 function shiftDate(dateKey: string, days: number): string {
   const d = new Date(dateKey + 'T12:00:00Z')
   d.setUTCDate(d.getUTCDate() + days)
@@ -212,18 +217,6 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
   const cash = nav ? nav.total - pricedMv : null
   const navChange = nav && prevNav ? nav.total - prevNav.total : null
   const navChangePct = nav && prevNav && prevNav.total !== 0 ? (navChange! / prevNav.total) * 100 : null
-  const grossExposure = rows.reduce((s, r) => s + Math.abs(r.marketValue ?? 0), 0)
-
-  // Latest day only: rough additional notional the account could still open
-  // (long or short — same number). No per-symbol margin data is stored, so
-  // assume a flat 30% maintenance rate on gross exposure (his IBKR maint
-  // margin ran ~31% of short market value on 2026-12-30): excess liquidity
-  // ≈ NAV − 30% × gross, and each new dollar of notional ties up ~30¢.
-  const MARGIN_RATE = 0.3
-  const isLatestDay = date >= lastNavDate
-  const excessLiquidity = nav ? nav.total - MARGIN_RATE * grossExposure : null
-  const addlCapacity =
-    excessLiquidity != null ? Math.max(excessLiquidity, 0) / MARGIN_RATE : null
 
   const closedToday = useMemo(
     () =>
@@ -255,24 +248,10 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
         <button className={btn} aria-label="Next day" onClick={() => setDate((d) => shiftDate(d, 1))} disabled={date >= lastNavDate}>
           <ChevronRight className="size-4" />
         </button>
-        <label className="ml-2 inline-flex cursor-pointer items-center gap-1.5 text-sm">
-          <input
-            type="checkbox"
-            checked={showClosed}
-            onChange={(e) => setShowClosed(e.target.checked)}
-            className="size-4"
-          />
-          Closed trades
-        </label>
+        <span className="text-sm text-muted-foreground">{weekdayLabel(date)}</span>
       </div>
 
       <div className="flex flex-wrap gap-x-8 gap-y-2 rounded-lg border p-4">
-        <div>
-          <div className="text-xs text-muted-foreground">
-            Account NAV{nav && nav.report_date !== date ? ` (${nav.report_date})` : ''}
-          </div>
-          <div className="text-2xl font-semibold">{fmtMoney(nav?.total)}</div>
-        </div>
         <div>
           <div className="text-xs text-muted-foreground">
             Day change{prevNav ? ` vs ${prevNav.report_date}` : ''}
@@ -281,33 +260,6 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
             {fmtSigned(navChange)} <span className="text-base">({fmtPct(navChangePct)})</span>
           </div>
         </div>
-        <div>
-          <div className="text-xs text-muted-foreground">Gross exposure</div>
-          <div className="text-2xl font-semibold">
-            {fmtMoney(grossExposure)}
-            {nav ? <span className="text-base text-muted-foreground"> ({((grossExposure / nav.total) * 100).toFixed(1)}%)</span> : null}
-          </div>
-        </div>
-        <div>
-          <div className="text-xs text-muted-foreground">Open positions</div>
-          <div className="text-2xl font-semibold">{rows.length}</div>
-        </div>
-        {isLatestDay && (
-          <div>
-            <div className="text-xs text-muted-foreground">
-              Can still open (est. @30% margin)
-            </div>
-            <div className="text-2xl font-semibold">
-              {fmtMoney(addlCapacity)}
-              {excessLiquidity != null ? (
-                <span className="text-base text-muted-foreground">
-                  {' '}
-                  (excess liq {fmtMoney(excessLiquidity)})
-                </span>
-              ) : null}
-            </div>
-          </div>
-        )}
       </div>
 
       {priceError && (
@@ -384,6 +336,94 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
                 {nav && cash != null ? `${((cash / nav.total) * 100).toFixed(1)}%` : '—'}
               </TableCell>
             </TableRow>
+            <TableRow>
+              <TableCell colSpan={10} className="p-0">
+                <button
+                  type="button"
+                  onClick={() => setShowClosed((v) => !v)}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium hover:bg-accent"
+                  aria-expanded={showClosed}
+                >
+                  <span className="inline-flex size-5 items-center justify-center rounded border text-base leading-none">
+                    {showClosed ? '−' : '+'}
+                  </span>
+                  Closed trades ({closedToday.length})
+                  <span className={pnlClass(closedPnl)}>{fmtSigned(closedPnl)}</span>
+                </button>
+              </TableCell>
+            </TableRow>
+            {showClosed && (
+              <TableRow>
+                <TableCell colSpan={10} className="p-2">
+            <div className="overflow-x-auto rounded-lg border">
+              <Table className="min-w-[980px]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Symbol</TableHead>
+                    <TableHead>Opened (PT)</TableHead>
+                    <TableHead>Closed (PT)</TableHead>
+                    <TableHead>Side</TableHead>
+                    <TableHead>Exit</TableHead>
+                    <TableHead className="text-right">Shares</TableHead>
+                    <TableHead className="text-right">Entry</TableHead>
+                    <TableHead className="text-right">Exit price</TableHead>
+                    <TableHead className="text-right">Stop loss</TableHead>
+                    <TableHead className="text-right">P&L</TableHead>
+                    <TableHead className="text-right">R</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {closedToday.map((t) => (
+                    <TableRow key={t.id}>
+                      <TableCell className="font-medium">{t.symbol}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {t.entryTime ? fmtOpenTime(t.entryTime) : '—'}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {t.exitTime ? fmtOpenTime(t.exitTime) : '—'}
+                      </TableCell>
+                      <TableCell className={t.side === 'long' ? 'text-emerald-600' : 'text-red-600'}>
+                        {t.side === 'long' ? 'Long' : 'Short'}
+                      </TableCell>
+                      <TableCell>{exitKind(t)}</TableCell>
+                      <TableCell className="text-right">
+                        {t.shares != null ? formatShares(Math.abs(t.shares)) : '—'}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {t.entryPrice != null ? `$${t.entryPrice.toFixed(2)}` : '—'}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {t.exitPrice != null ? `$${t.exitPrice.toFixed(2)}` : '—'}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {(t.currentStopLoss ?? t.stopLoss) != null
+                          ? `$${(t.currentStopLoss ?? t.stopLoss)!.toFixed(2)}`
+                          : '—'}
+                      </TableCell>
+                      <TableCell className={`text-right ${pnlClass(t.pnl)}`}>
+                        {fmtSigned(t.pnl)}
+                        {t.pnlPct != null && (
+                          <span className="block text-[11px]">{fmtPct(t.pnlPct)}</span>
+                        )}
+                      </TableCell>
+                      <TableCell className={`text-right ${pnlClass(t.rMultiple)}`}>
+                        {t.rMultiple != null ? `${t.rMultiple >= 0 ? '+' : ''}${t.rMultiple.toFixed(2)}R` : '—'}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {closedToday.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={11} className="text-center text-muted-foreground">
+                        No trades closed on this day.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+                </TableCell>
+              </TableRow>
+            )}
             {rows.length === 0 && (
               <TableRow>
                 <TableCell colSpan={10} className="text-center text-muted-foreground">
@@ -395,80 +435,6 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
         </Table>
       </div>
 
-      {showClosed && (
-        <div className="space-y-2">
-          <div className="text-sm font-medium">
-            Closed on {date} ({closedToday.length}){' '}
-            <span className={pnlClass(closedPnl)}>{fmtSigned(closedPnl)}</span>
-          </div>
-          <div className="overflow-x-auto rounded-lg border">
-            <Table className="min-w-[980px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Symbol</TableHead>
-                  <TableHead>Opened (PT)</TableHead>
-                  <TableHead>Closed (PT)</TableHead>
-                  <TableHead>Side</TableHead>
-                  <TableHead>Exit</TableHead>
-                  <TableHead className="text-right">Shares</TableHead>
-                  <TableHead className="text-right">Entry</TableHead>
-                  <TableHead className="text-right">Exit price</TableHead>
-                  <TableHead className="text-right">Stop loss</TableHead>
-                  <TableHead className="text-right">P&L</TableHead>
-                  <TableHead className="text-right">R</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {closedToday.map((t) => (
-                  <TableRow key={t.id}>
-                    <TableCell className="font-medium">{t.symbol}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {t.entryTime ? fmtOpenTime(t.entryTime) : '—'}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {t.exitTime ? fmtOpenTime(t.exitTime) : '—'}
-                    </TableCell>
-                    <TableCell className={t.side === 'long' ? 'text-emerald-600' : 'text-red-600'}>
-                      {t.side === 'long' ? 'Long' : 'Short'}
-                    </TableCell>
-                    <TableCell>{exitKind(t)}</TableCell>
-                    <TableCell className="text-right">
-                      {t.shares != null ? formatShares(Math.abs(t.shares)) : '—'}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {t.entryPrice != null ? `$${t.entryPrice.toFixed(2)}` : '—'}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {t.exitPrice != null ? `$${t.exitPrice.toFixed(2)}` : '—'}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {(t.currentStopLoss ?? t.stopLoss) != null
-                        ? `$${(t.currentStopLoss ?? t.stopLoss)!.toFixed(2)}`
-                        : '—'}
-                    </TableCell>
-                    <TableCell className={`text-right ${pnlClass(t.pnl)}`}>
-                      {fmtSigned(t.pnl)}
-                      {t.pnlPct != null && (
-                        <span className="block text-[11px]">{fmtPct(t.pnlPct)}</span>
-                      )}
-                    </TableCell>
-                    <TableCell className={`text-right ${pnlClass(t.rMultiple)}`}>
-                      {t.rMultiple != null ? `${t.rMultiple >= 0 ? '+' : ''}${t.rMultiple.toFixed(2)}R` : '—'}
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {closedToday.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={11} className="text-center text-muted-foreground">
-                      No trades closed on this day.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
