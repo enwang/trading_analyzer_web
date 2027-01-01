@@ -332,7 +332,10 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
           </TableHeader>
           <TableBody>
             {rows.map((r) => (
-              <TableRow key={r.symbol}>
+              <TableRow
+                key={r.symbol}
+                className={etDateKey(r.openTime) === date ? 'bg-amber-100/70 dark:bg-amber-400/10' : undefined}
+              >
                 <TableCell className="font-medium">{r.symbol}</TableCell>
                 <TableCell className="whitespace-nowrap">{fmtOpenTime(r.openTime)}</TableCell>
                 <TableCell className={r.shares >= 0 ? 'text-emerald-600' : 'text-red-600'}>
