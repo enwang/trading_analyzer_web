@@ -106,7 +106,10 @@ function pnlClass(v: number | null | undefined): string {
 
 export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: NavRow[] }) {
   const lastNavDate = navData[navData.length - 1]?.report_date ?? new Date().toISOString().slice(0, 10)
-  const firstDate = navData[0]?.report_date ?? lastNavDate
+  // NAV history starts 2025-12-31 (the starting-equity record); replay
+  // itself starts 2026-01-01, so clamp the floor there.
+  const firstNavDate = navData[0]?.report_date ?? lastNavDate
+  const firstDate = firstNavDate < '2026-01-01' ? '2026-01-01' : firstNavDate
   const [date, setDate] = useState(lastNavDate)
   const [prices, setPrices] = useState<Record<string, PriceInfo>>({})
   const [priceError, setPriceError] = useState(false)
