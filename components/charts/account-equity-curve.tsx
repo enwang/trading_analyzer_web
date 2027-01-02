@@ -247,6 +247,13 @@ export function AccountEquityCurve({ data, changes = [], deposits = [], spy = []
   if (showBrkb) points.forEach(p => p.brkbPct !== undefined && allPcts.push(p.brkbPct))
   const minPct = Math.min(...allPcts)
   const maxPct = Math.max(...allPcts)
+  // IBKR PortfolioAnalyst-style framing: generous headroom above and below
+  // the line so ordinary swings don't read as vertical cliffs. The curve
+  // should occupy roughly the middle half of the plot, not all of it.
+  const rangePct = Math.max(maxPct - minPct, 1)
+  const padPct = Math.max(rangePct * 0.75, 5)
+  const domainMin = Math.floor((minPct - padPct) / 5) * 5
+  const domainMax = Math.ceil((maxPct + padPct) / 5) * 5
   // The account line is always the same green, in every view — its color must
   // not flip with the sign of the displayed window's return (Wilson, Oct 18).
   const color = '#22c55e'
@@ -316,7 +323,7 @@ export function AccountEquityCurve({ data, changes = [], deposits = [], spy = []
             tick={{ fontSize: 11 }}
             tickFormatter={(v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`}
             width={64}
-            domain={[Math.floor(minPct - 1), Math.ceil(maxPct + 1)]}
+            domain={[domainMin, domainMax]}
           />
           <Tooltip
             content={({ active, payload, label }) => {

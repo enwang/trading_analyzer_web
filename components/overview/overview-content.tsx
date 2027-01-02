@@ -438,7 +438,7 @@ export function OverviewContent({
               soxx={chartView.soxx}
               arkk={chartView.arkk}
               brkb={chartView.brkb}
-              height={360}
+              height={260}
               disableAnchors={chartView.disableAnchors}
             />
           </CardContent>
