@@ -402,7 +402,7 @@ export function OverviewContent({
 
       <OverviewKpiGrid cards={cards} />
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4">
         <Card>
           <CardHeader className="flex flex-col gap-2 space-y-0 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-sm font-medium">Account Equity</CardTitle>
@@ -438,7 +438,7 @@ export function OverviewContent({
               soxx={chartView.soxx}
               arkk={chartView.arkk}
               brkb={chartView.brkb}
-              height={240}
+              height={360}
               disableAnchors={chartView.disableAnchors}
             />
           </CardContent>
