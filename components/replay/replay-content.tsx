@@ -34,6 +34,59 @@ interface PriceInfo {
   dayChangePct: number | null
 }
 
+/**
+ * Select whose menu always opens downward. Native <select> menus open
+ * upward near the top of the viewport on some platforms, hiding options.
+ */
+function DownSelect({
+  label,
+  value,
+  options,
+  onPick,
+}: {
+  label: string
+  value: number
+  options: Array<{ value: number; text: string }>
+  onPick: (v: number) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const current = options.find((o) => o.value === value)
+  return (
+    <span className="relative inline-block">
+      <button
+        type="button"
+        aria-label={label}
+        aria-expanded={open}
+        className="rounded-md border bg-background px-2 py-1.5 text-sm hover:bg-accent"
+        onClick={() => setOpen((v) => !v)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+      >
+        {current?.text ?? value} ▾
+      </button>
+      {open && (
+        <span className="absolute left-0 top-full z-50 mt-1 block max-h-64 min-w-full overflow-y-auto rounded-md border bg-background py-1 shadow-md">
+          {options.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              className={`block w-full whitespace-nowrap px-3 py-1 text-left text-sm hover:bg-accent ${
+                o.value === value ? 'font-semibold' : ''
+              }`}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                onPick(o.value)
+                setOpen(false)
+              }}
+            >
+              {o.text}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  )
+}
+
 function weekdayLabel(dateKey: string): string {
   const d = new Date(dateKey + 'T12:00:00Z')
   return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getUTCDay()]
@@ -273,25 +326,33 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
             const next = `${yy}-${String(mm).padStart(2, '0')}-${String(Math.min(dd, dim)).padStart(2, '0')}`
             setDate(next < firstDate ? firstDate : next > lastNavDate ? lastNavDate : next)
           }
-          const sel = 'rounded-md border bg-background px-2 py-1.5 text-sm'
           const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
           return (
             <>
-              <select aria-label="Year" className={sel} value={y} onChange={(e) => pick(Number(e.target.value), m, d)}>
-                {Array.from({ length: lastYear - firstYear + 1 }, (_, i) => firstYear + i).map((yy) => (
-                  <option key={yy} value={yy}>{yy}</option>
-                ))}
-              </select>
-              <select aria-label="Month" className={sel} value={m} onChange={(e) => pick(y, Number(e.target.value), d)}>
-                {months.map((name, i) => (
-                  <option key={name} value={i + 1}>{name}</option>
-                ))}
-              </select>
-              <select aria-label="Day" className={sel} value={d} onChange={(e) => pick(y, m, Number(e.target.value))}>
-                {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((dd) => (
-                  <option key={dd} value={dd}>{dd}</option>
-                ))}
-              </select>
+              <DownSelect
+                label="Year"
+                value={y}
+                options={Array.from({ length: lastYear - firstYear + 1 }, (_, i) => ({
+                  value: firstYear + i,
+                  text: String(firstYear + i),
+                }))}
+                onPick={(yy) => pick(yy, m, d)}
+              />
+              <DownSelect
+                label="Month"
+                value={m}
+                options={months.map((name, i) => ({ value: i + 1, text: name }))}
+                onPick={(mm) => pick(y, mm, d)}
+              />
+              <DownSelect
+                label="Day"
+                value={d}
+                options={Array.from({ length: daysInMonth }, (_, i) => ({
+                  value: i + 1,
+                  text: String(i + 1),
+                }))}
+                onPick={(dd) => pick(y, m, dd)}
+              />
             </>
           )
         })()}
