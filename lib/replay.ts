@@ -129,31 +129,56 @@ export function legsNeedingBasisCheck(
 }
 
 /**
+ * Is this leg stored on the as-traded basis (pre-split shares AND price)?
+ * Judged by leg price vs that day's unadjusted close (`legCloses`):
+ * price / close ≈ 1 → as-traded; ≈ 1/F(splits after the leg) → already
+ * restated to today's basis. The nearer match in log space wins — intraday
+ * fills sit within a few percent of the close, while split factors are
+ * usually ≥2 or ≤0.5, so the two hypotheses are orders apart. When the
+ * post-leg factor is near 1 (e.g. 5:4) or no close is available, default
+ * to today's basis (the sync parser's stored scale for known splits).
+ */
+export function legIsAsTraded(
+  symbol: string,
+  legDate: string,
+  legPrice: number,
+  splitsBySymbol: Record<string, SplitEvent[]>,
+  legCloses: LegCloses
+): boolean {
+  const splits = splitsBySymbol[symbol] ?? []
+  if (splits.length === 0) return false
+  const afterLeg = cumulativeFactor(splits, '9999-12-31') / cumulativeFactor(splits, legDate)
+  if (afterLeg < 1.5 && afterLeg > 1 / 1.5) return false
+  const close = legCloses[`${symbol}|${legDate}`]
+  if (close == null || close <= 0 || legPrice <= 0) return false
+  const ratio = legPrice / close
+  return Math.abs(Math.log(ratio)) < Math.abs(Math.log(ratio * afterLeg))
+}
+
+/** Split factor still to come after `dateKey` (1 when none). */
+export function splitFactorAfter(
+  symbol: string,
+  dateKey: string,
+  splitsBySymbol: Record<string, SplitEvent[]>
+): number {
+  const splits = splitsBySymbol[symbol] ?? []
+  if (splits.length === 0) return 1
+  return cumulativeFactor(splits, '9999-12-31') / cumulativeFactor(splits, dateKey)
+}
+
+/**
  * Reconstruct open stock positions at the close of `dateKey` (YYYY-MM-DD, ET)
  * by replaying every execution leg on or before that date.
  *
- * Split handling — snapshot shown on that day's basis, but the stored legs
- * are on MIXED bases (verified 2026-12-28), and shares and price must be
- * judged separately: leg SHARES are always on today's basis (Flex quantity
- * restated; synthesized open-lot legs also carry today's remaining shares),
- * while leg PRICE is mixed — legs synced after a split are restated to
- * today's basis (ETHA 1:3 reverse, CRWD 4:1 — prices consistent across the
- * ex-date, net to zero), while the SNDK Feb-2026 leg kept its as-traded
- * price (~120 shares @ ~$622 pre-8:1-split: shares today's basis, price
- * as-traded). Judging the whole leg by price alone left those 120 shares
- * unscaled on the 2026-02-28 snapshot (15 @ $622 is correct; market value
- * was 8x). So price basis is judged per leg against that day's unadjusted
- * close (`legCloses`): leg price / close ≈ 1 → as-traded price;
- * ≈ 1/F(splits after the leg) → today's-basis price. The nearer match in
- * log space wins — intraday fills sit within a few percent of the close,
- * while split factors are usually ≥2 or ≤0.5, so the two hypotheses are
- * orders apart. When the post-leg factor is near 1 (e.g. 5:4) or no close
- * is available, default to today's-basis price.
- *
- * Conversion to the snapshot basis, with F(t) the cumulative split factor
- * through t: shares always scale by F(snapshot)/F(now); price scales by
- * F(leg date)/F(snapshot) if as-traded, F(now)/F(snapshot) if today's
- * basis. Market value is continuous across a split either way.
+ * Split handling — everything is shown on TODAY'S post-split basis (same
+ * scale the Trades page stores), whatever the snapshot date. Stored legs
+ * are on mixed bases: splits registered in KNOWN_STOCK_SPLITS (CRWD, ETHA)
+ * were restated at sync, unregistered ones (SNDK 8:1, ex 2026-11-20) kept
+ * as-traded shares and price — e.g. SNDK 2026-04-02 stored 40 @ $697.96,
+ * which is 320 @ $87.25 on today's basis. Each leg's basis is judged by
+ * price vs leg-day close (see legIsAsTraded); as-traded legs scale shares
+ * by F(splits after the leg) and price by its inverse, restated legs pass
+ * through. Market value is unchanged either way.
  */
 export function positionsAtClose(
   trades: Trade[],
@@ -164,25 +189,12 @@ export function positionsAtClose(
   const book = new Map<string, { shares: number; avgCost: number; openTime: string }>()
   for (const rawLeg of collectLegs(trades)) {
     if (rawLeg.date > dateKey) break
-    const splits = splitsBySymbol[rawLeg.symbol] ?? []
-    let shareScale = 1 // shares are always stored on today's basis
-    let priceScale = 1 // price basis is mixed; judged per leg below
-    if (splits.length > 0) {
-      const fSnap = cumulativeFactor(splits, dateKey)
-      const fLeg = cumulativeFactor(splits, rawLeg.date)
-      const fNow = cumulativeFactor(splits, '9999-12-31')
-      const afterLeg = fNow / fLeg
-      let asTradedPrice = false
-      if (afterLeg >= 1.5 || afterLeg <= 1 / 1.5) {
-        const close = legCloses[`${rawLeg.symbol}|${rawLeg.date}`]
-        if (close != null && close > 0 && rawLeg.price > 0) {
-          const ratio = rawLeg.price / close
-          // Hypotheses: ratio ≈ 1 (as-traded) vs ratio ≈ 1/afterLeg (today).
-          asTradedPrice = Math.abs(Math.log(ratio)) < Math.abs(Math.log(ratio * afterLeg))
-        }
-      }
-      shareScale = fSnap / fNow
-      priceScale = asTradedPrice ? fLeg / fSnap : fNow / fSnap
+    let shareScale = 1
+    let priceScale = 1
+    if (legIsAsTraded(rawLeg.symbol, rawLeg.date, rawLeg.price, splitsBySymbol, legCloses)) {
+      const afterLeg = splitFactorAfter(rawLeg.symbol, rawLeg.date, splitsBySymbol)
+      shareScale = afterLeg
+      priceScale = 1 / afterLeg
     }
     const leg =
       shareScale === 1 && priceScale === 1

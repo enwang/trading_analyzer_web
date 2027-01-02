@@ -9,6 +9,7 @@ export type KnownStockSplit = {
 export const KNOWN_STOCK_SPLITS: KnownStockSplit[] = [
   { symbol: 'CRWD', exDate: '2026-07-02T04:00:00.000Z', factor: 4 },
   { symbol: 'ETHA', exDate: '2026-10-06T04:00:00.000Z', factor: 1 / 3 },
+  { symbol: 'SNDK', exDate: '2026-11-20T04:00:00.000Z', factor: 8 },
 ]
 
 export function preservedPriceScaleForKnownSplit({

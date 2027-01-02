@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Trade } from '@/types/trade'
 import {
+  legIsAsTraded,
   legsNeedingBasisCheck,
   positionsAtClose,
+  splitFactorAfter,
   type LegCloses,
   type SplitEvent,
 } from '@/lib/replay'
@@ -193,7 +195,10 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
   const rows = positions
     .map((p) => {
       const info = prices[p.symbol]
-      const close = info?.close ?? null
+      // Positions are on today's post-split basis; the fetched close is the
+      // as-traded close that day, so restate it the same way.
+      const close =
+        info?.close != null ? info.close / splitFactorAfter(p.symbol, date, splits) : null
       const marketValue = close != null ? p.shares * close : null
       const unrealized = close != null ? p.shares * (close - p.avgCost) : null
       const unrealizedPct =
@@ -226,6 +231,17 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
     [trades, date]
   )
   const closedPnl = closedToday.reduce((s, t) => s + (t.pnl ?? 0), 0)
+
+  // Closed-trade rows on today's post-split basis, like the positions above:
+  // an as-traded entry (judged by entry price vs entry-day close) scales
+  // shares up and entry/exit/stop prices down by the splits after entry.
+  const closedScale = (t: Trade): number => {
+    if (!t.entryTime || t.entryPrice == null) return 1
+    const entryDate = etDateKey(t.entryTime)
+    return legIsAsTraded(t.symbol, entryDate, t.entryPrice, splits, legCloses)
+      ? splitFactorAfter(t.symbol, entryDate, splits)
+      : 1
+  }
 
   const btn =
     'inline-flex items-center justify-center rounded-md border px-2 py-1.5 text-sm hover:bg-accent disabled:opacity-40'
@@ -373,7 +389,7 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {closedToday.map((t) => (
+                  {closedToday.map((t) => { const cs = closedScale(t); return (
                     <TableRow key={t.id}>
                       <TableCell className="font-medium">{t.symbol}</TableCell>
                       <TableCell className="whitespace-nowrap">
@@ -387,17 +403,17 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
                       </TableCell>
                       <TableCell>{exitKind(t)}</TableCell>
                       <TableCell className="text-right">
-                        {t.shares != null ? formatShares(Math.abs(t.shares)) : '—'}
+                        {t.shares != null ? formatShares(Math.abs(t.shares) * cs) : '—'}
                       </TableCell>
                       <TableCell className="text-right">
-                        {t.entryPrice != null ? `$${t.entryPrice.toFixed(2)}` : '—'}
+                        {t.entryPrice != null ? `$${(t.entryPrice / cs).toFixed(2)}` : '—'}
                       </TableCell>
                       <TableCell className="text-right">
-                        {t.exitPrice != null ? `$${t.exitPrice.toFixed(2)}` : '—'}
+                        {t.exitPrice != null ? `$${(t.exitPrice / cs).toFixed(2)}` : '—'}
                       </TableCell>
                       <TableCell className="text-right">
                         {(t.currentStopLoss ?? t.stopLoss) != null
-                          ? `$${(t.currentStopLoss ?? t.stopLoss)!.toFixed(2)}`
+                          ? `$${((t.currentStopLoss ?? t.stopLoss)! / cs).toFixed(2)}`
                           : '—'}
                       </TableCell>
                       <TableCell className={`text-right ${pnlClass(t.pnl)}`}>
@@ -410,7 +426,7 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
                         {t.rMultiple != null ? `${t.rMultiple >= 0 ? '+' : ''}${t.rMultiple.toFixed(2)}R` : '—'}
                       </TableCell>
                     </TableRow>
-                  ))}
+                  )})}
                   {closedToday.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={11} className="text-center text-muted-foreground">
