@@ -105,12 +105,17 @@ function pnlClass(v: number | null | undefined): string {
 }
 
 export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: NavRow[] }) {
-  const lastNavDate = navData[navData.length - 1]?.report_date ?? new Date().toISOString().slice(0, 10)
+  const lastNavRecord = navData[navData.length - 1]?.report_date ?? new Date().toISOString().slice(0, 10)
+  // Allow selecting up to today even before the first NAV record of a new
+  // year lands (e.g. Jan 1-3, last NAV is Dec 31) — positions replay from
+  // legs, NAV just carries the latest record.
+  const todayEt = etDateKey(new Date().toISOString())
+  const lastNavDate = lastNavRecord < todayEt ? todayEt : lastNavRecord
   // NAV history starts 2025-12-31 (the starting-equity record); replay
   // itself starts 2026-01-01, so clamp the floor there.
   const firstNavDate = navData[0]?.report_date ?? lastNavDate
   const firstDate = firstNavDate < '2026-01-01' ? '2026-01-01' : firstNavDate
-  const [date, setDate] = useState(lastNavDate)
+  const [date, setDate] = useState(lastNavRecord)
   const [prices, setPrices] = useState<Record<string, PriceInfo>>({})
   const [priceError, setPriceError] = useState(false)
   const [showClosed, setShowClosed] = useState(false)
