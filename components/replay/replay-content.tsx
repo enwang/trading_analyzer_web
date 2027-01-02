@@ -104,7 +104,16 @@ function pnlClass(v: number | null | undefined): string {
 
 export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: NavRow[] }) {
   const lastNavDate = navData[navData.length - 1]?.report_date ?? new Date().toISOString().slice(0, 10)
-  const firstDate = navData[0]?.report_date ?? lastNavDate
+  // NAV history starts later than the trade journal; allow replaying back to
+  // the earliest trade. Pre-NAV dates show positions without cash/day change.
+  const firstTradeDate = trades.reduce<string | null>((min, t) => {
+    if (!t.entryTime) return min
+    const d = etDateKey(t.entryTime)
+    return min == null || d < min ? d : min
+  }, null)
+  const firstNavDate = navData[0]?.report_date ?? lastNavDate
+  const firstDate =
+    firstTradeDate && firstTradeDate < firstNavDate ? firstTradeDate : firstNavDate
   const [date, setDate] = useState(lastNavDate)
   const [prices, setPrices] = useState<Record<string, PriceInfo>>({})
   const [priceError, setPriceError] = useState(false)
