@@ -253,14 +253,40 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
         <button className={btn} aria-label="Previous day" onClick={() => setDate((d) => shiftDate(d, -1))} disabled={date <= firstDate}>
           <ChevronLeft className="size-4" />
         </button>
-        <input
-          type="date"
-          value={date}
-          min={firstDate}
-          max={lastNavDate}
-          onChange={(e) => e.target.value && setDate(e.target.value)}
-          className="rounded-md border bg-background px-2 py-1.5 text-sm"
-        />
+        {(() => {
+          // Native date inputs list years before `min` (e.g. 2022) in the
+          // picker; use bounded selects so only years with data appear.
+          const [y, m, d] = date.split('-').map(Number)
+          const firstYear = Number(firstDate.slice(0, 4))
+          const lastYear = Number(lastNavDate.slice(0, 4))
+          const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate()
+          const pick = (yy: number, mm: number, dd: number) => {
+            const dim = new Date(Date.UTC(yy, mm, 0)).getUTCDate()
+            const next = `${yy}-${String(mm).padStart(2, '0')}-${String(Math.min(dd, dim)).padStart(2, '0')}`
+            setDate(next < firstDate ? firstDate : next > lastNavDate ? lastNavDate : next)
+          }
+          const sel = 'rounded-md border bg-background px-2 py-1.5 text-sm'
+          const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+          return (
+            <>
+              <select aria-label="Year" className={sel} value={y} onChange={(e) => pick(Number(e.target.value), m, d)}>
+                {Array.from({ length: lastYear - firstYear + 1 }, (_, i) => firstYear + i).map((yy) => (
+                  <option key={yy} value={yy}>{yy}</option>
+                ))}
+              </select>
+              <select aria-label="Month" className={sel} value={m} onChange={(e) => pick(y, Number(e.target.value), d)}>
+                {months.map((name, i) => (
+                  <option key={name} value={i + 1}>{name}</option>
+                ))}
+              </select>
+              <select aria-label="Day" className={sel} value={d} onChange={(e) => pick(y, m, Number(e.target.value))}>
+                {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((dd) => (
+                  <option key={dd} value={dd}>{dd}</option>
+                ))}
+              </select>
+            </>
+          )
+        })()}
         <button className={btn} aria-label="Next day" onClick={() => setDate((d) => shiftDate(d, 1))} disabled={date >= lastNavDate}>
           <ChevronRight className="size-4" />
         </button>
