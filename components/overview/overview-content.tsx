@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react'
 import { computeSummary } from '@/lib/metrics'
 import type { Trade } from '@/types/trade'
-import { AccountEquityCurve } from '@/components/charts/account-equity-curve'
+import { AccountEquityCurve, computeDailyTWR } from '@/components/charts/account-equity-curve'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { OverviewKpiGrid, type CardConfig } from '@/components/overview/overview-kpi-grid'
 import { type DateRangeKey, DATE_RANGES, getStartDate } from '@/lib/date-range'
@@ -306,8 +306,17 @@ export function OverviewContent({
         return d >= depStart && (end == null || d <= end)
       })
       .reduce((sum, r) => sum + r.amount, 0)
-    return { gain: endRow.total - baseRow.total - deposits, base: baseRow.total }
-  }, [navData, cashDeposits, chartFrom, chartTo, startDate])
+    // % is time-weighted: chain daily returns over the window with each
+    // deposit removed from its settlement day, so capital added mid-window
+    // (e.g. the ~$50k in early 2026) is not treated as if it had been
+    // there since the baseline — gain / baseline NAV overstates the return.
+    const scopedNav = navData.filter(
+      r => r.report_date >= baseRow.report_date && r.report_date <= endRow.report_date
+    )
+    const twrPoints = computeDailyTWR(scopedNav, cashDeposits, navChanges, true)
+    const twrPct = twrPoints.length > 1 ? twrPoints[twrPoints.length - 1].pct : null
+    return { gain: endRow.total - baseRow.total - deposits, base: baseRow.total, twrPct }
+  }, [navData, cashDeposits, navChanges, chartFrom, chartTo, startDate])
 
   const pnlValue = windowGain?.gain ?? stats.netPnl
 
@@ -319,7 +328,7 @@ export function OverviewContent({
     : null
 
   const cards: CardConfig[] = [
-    { id: 'account-summary', type: 'account-summary', accountEquity: latestNav, startEquity, netDeposits, gain: windowGain?.gain ?? null, gainBase: windowGain?.base ?? null, trades: openTradesForRisk },
+    { id: 'account-summary', type: 'account-summary', accountEquity: latestNav, startEquity, netDeposits, gain: windowGain?.gain ?? null, gainPct: windowGain?.twrPct ?? null, trades: openTradesForRisk },
     { id: 'net-pnl', type: 'kpi', label: 'Net P&L', value: fmt(pnlValue), trend: pnlValue >= 0 ? 'up' : 'down' },
     { id: 'open-pnl', type: 'open-pnl', trades: openTrades },
     { id: 'open-risk', type: 'open-risk', trades: openTradesForRisk, accountEquity: latestNav },

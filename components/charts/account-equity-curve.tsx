@@ -67,7 +67,7 @@ function fmtPct(n: number) {
  *   Find the single day within each deposit period where NAV jumped the most
  *   in the deposit direction (>4%).
  */
-function computeDailyTWR(
+export function computeDailyTWR(
   navRows: NavDailyRow[],
   deposits: CashTransactionRow[],
   changes: NavChangeRow[],
@@ -79,8 +79,11 @@ function computeDailyTWR(
 
   if (validRows.length === 0) return []
 
-  // Build deposit skip-dates (Path 1: exact timestamps available)
-  const skipDates = new Set<string>()
+  // External flows by settlement date. On a flow day the return is
+  // (NAV - flow) / prior NAV, so a deposit neither counts as gain nor
+  // inflates the capital base for returns earned before it arrived —
+  // i.e. time-weighted, not gain / starting NAV.
+  const flowByDate = new Map<string, number>()
   if (deposits.length > 0) {
     for (const d of deposits) {
       if (d.amount == null || Math.abs(d.amount) < 500) continue
@@ -99,7 +102,7 @@ function computeDailyTWR(
         const diff = Math.abs((curr.total - prev.total) - d.amount)
         if (diff < bestDiff) { bestDiff = diff; bestDate = curr.report_date }
       }
-      skipDates.add(bestDate)
+      flowByDate.set(bestDate, (flowByDate.get(bestDate) ?? 0) + d.amount)
     }
   } else if (changes.length > 0) {
     // Path 2: find largest NAV jump day (>4%) within each deposit period
@@ -122,7 +125,7 @@ function computeDailyTWR(
         if (dep > 0 && jumpPct > bestJumpPct) { bestJumpPct = jumpPct; bestDate = curr.report_date }
         if (dep < 0 && jumpPct < -bestJumpPct) { bestJumpPct = Math.abs(jumpPct); bestDate = curr.report_date }
       }
-      if (bestDate) skipDates.add(bestDate)
+      if (bestDate) flowByDate.set(bestDate, (flowByDate.get(bestDate) ?? 0) + dep)
     }
   }
 
@@ -167,8 +170,9 @@ function computeDailyTWR(
   for (let i = 1; i < validRows.length; i++) {
     const prev = validRows[i - 1]
     const curr = validRows[i]
-    if (!skipDates.has(curr.report_date) && prev.total > 0) {
-      factor *= curr.total / prev.total
+    if (prev.total > 0) {
+      const flow = flowByDate.get(curr.report_date) ?? 0
+      factor *= (curr.total - flow) / prev.total
     }
     // At month-end, override with the authoritative monthly TWR value
     // (disabled for sub-month views where anchors are relative to a different start)

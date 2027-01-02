@@ -165,6 +165,10 @@ export function computeMonthlyReturns(
   let hasPerMonthDeposits = false
   let cumulativeDeposits = 0
   let initialStartingNav: number | null = null
+  // Time-weighted cumulative: chain monthly returns so capital deposited
+  // mid-period only counts in the base from when it arrived, instead of
+  // dividing all gain by the starting NAV.
+  let cumulativeFactor = 1
 
   for (let i = 0; i < monthKeys.length; i++) {
     const key = monthKeys[i]
@@ -183,10 +187,11 @@ export function computeMonthlyReturns(
       monthReturnPct = (tradingPnl / startingNav) * 100
     }
     cumulativeDeposits += deposits ?? 0
-    if (initialStartingNav != null && endingNav != null && initialStartingNav !== 0) {
-      cumulativeReturnPct = ((endingNav - initialStartingNav - cumulativeDeposits) / initialStartingNav) * 100
-    }
     monthReturnPct = twrForMonth(key, changes) ?? monthReturnPct
+    if (monthReturnPct != null) {
+      cumulativeFactor *= 1 + monthReturnPct / 100
+      cumulativeReturnPct = (cumulativeFactor - 1) * 100
+    }
     cumulativeReturnPct = cumulativeTwrThrough(bucket.last.report_date, sorted[0].report_date, changes) ?? cumulativeReturnPct
     rows.push({
       monthKey: key,
