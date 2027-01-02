@@ -42,6 +42,8 @@ function stats(rows: Row[]) {
     avgR: rs.length ? +(rs.reduce((s, x) => s + x, 0) / rs.length).toFixed(3) : null,
     medianR: rs.length ? +rs[Math.floor(rs.length / 2)].toFixed(3) : null,
     totalR: rs.length ? +rs.reduce((s, x) => s + x, 0).toFixed(2) : null,
+    pnlExTop1: closed.length ? Math.round(totalPnl - Math.max(...closed.map((r) => r.pnl ?? 0))) : null,
+    pnlExTop2: closed.length > 1 ? Math.round(totalPnl - [...closed.map((r) => r.pnl ?? 0)].sort((a, b) => b - a).slice(0, 2).reduce((s, x) => s + x, 0)) : null,
   }
 }
 
@@ -79,6 +81,14 @@ export async function GET(request: Request) {
     after_1030: rows.filter((r) => mins(r) >= OPEN + 240),
     long_first_2h: rows.filter((r) => r.side === 'long' && mins(r) >= OPEN && mins(r) < OPEN + 120),
     short_first_2h: rows.filter((r) => r.side === 'short' && mins(r) >= OPEN && mins(r) < OPEN + 120),
+    long_0630_0700: rows.filter((r) => r.side === 'long' && mins(r) >= OPEN && mins(r) < OPEN + 30),
+    long_0700_0830: rows.filter((r) => r.side === 'long' && mins(r) >= OPEN + 30 && mins(r) < OPEN + 120),
+    long_0830_1030: rows.filter((r) => r.side === 'long' && mins(r) >= OPEN + 120 && mins(r) < OPEN + 240),
+    long_after_1030: rows.filter((r) => r.side === 'long' && mins(r) >= OPEN + 240),
+    short_0630_0700: rows.filter((r) => r.side === 'short' && mins(r) >= OPEN && mins(r) < OPEN + 30),
+    short_0700_0830: rows.filter((r) => r.side === 'short' && mins(r) >= OPEN + 30 && mins(r) < OPEN + 120),
+    short_0830_1030: rows.filter((r) => r.side === 'short' && mins(r) >= OPEN + 120 && mins(r) < OPEN + 240),
+    short_after_1030: rows.filter((r) => r.side === 'short' && mins(r) >= OPEN + 240),
     long_after_0830: rows.filter((r) => r.side === 'long' && mins(r) >= OPEN + 120),
     short_after_0830: rows.filter((r) => r.side === 'short' && mins(r) >= OPEN + 120),
   }
