@@ -34,7 +34,7 @@ interface PriceInfo {
 
 function weekdayLabel(dateKey: string): string {
   const d = new Date(dateKey + 'T12:00:00Z')
-  return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getUTCDay()]
+  return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getUTCDay()]
 }
 
 function shiftDate(dateKey: string, days: number): string {
