@@ -103,3 +103,11 @@ export function isUsRegularMarketHours(now: Date): boolean {
     return false
   }
 }
+
+/** True when the YYYY-MM-DD date is an NYSE trading day (not weekend/holiday). */
+export function isTradingDay(dateKey: string): boolean {
+  const [y, m, d] = dateKey.split('-').map(Number)
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  if (dow === 0 || dow === 6) return false
+  return !isNyseHoliday(y, m, d)
+}

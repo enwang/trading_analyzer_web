@@ -12,6 +12,7 @@ import {
   type SplitEvent,
 } from '@/lib/replay'
 import { formatShares } from '@/lib/format'
+import { isTradingDay } from '@/lib/market-hours'
 import {
   Table,
   TableBody,
@@ -96,6 +97,13 @@ function shiftDate(dateKey: string, days: number): string {
   const d = new Date(dateKey + 'T12:00:00Z')
   d.setUTCDate(d.getUTCDate() + days)
   return d.toISOString().slice(0, 10)
+}
+
+/** Step to the next/previous NYSE trading day, skipping weekends/holidays. */
+function shiftTradingDay(dateKey: string, dir: 1 | -1): string {
+  let next = shiftDate(dateKey, dir)
+  while (!isTradingDay(next)) next = shiftDate(next, dir)
+  return next
 }
 
 function fmtMoney(v: number | null | undefined): string {
@@ -311,7 +319,7 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="text-xl font-semibold mr-2">Account Replay</h1>
-        <button className={btn} aria-label="Previous day" onClick={() => setDate((d) => shiftDate(d, -1))} disabled={date <= firstDate}>
+        <button className={btn} aria-label="Previous day" onClick={() => setDate((d) => { const n = shiftTradingDay(d, -1); return n < firstDate ? firstDate : n })} disabled={date <= firstDate}>
           <ChevronLeft className="size-4" />
         </button>
         {(() => {
@@ -356,7 +364,7 @@ export function ReplayContent({ trades, navData }: { trades: Trade[]; navData: N
             </>
           )
         })()}
-        <button className={btn} aria-label="Next day" onClick={() => setDate((d) => shiftDate(d, 1))} disabled={date >= lastNavDate}>
+        <button className={btn} aria-label="Next day" onClick={() => setDate((d) => { const n = shiftTradingDay(d, 1); return n > lastNavDate ? lastNavDate : n })} disabled={date >= lastNavDate}>
           <ChevronRight className="size-4" />
         </button>
         <span className="text-sm text-muted-foreground">{weekdayLabel(date)}</span>
